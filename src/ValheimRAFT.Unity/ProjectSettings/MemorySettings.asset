@@ -1,0 +1,64 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!387306366 &1
+MemorySettings:
+  m_ObjectHideFlags: 0
+  m_EditorMemorySettings:
+    m_MainAllocatorBlockSize: 134217728
+    m_ThreadAllocatorBlockSize: 134217728
+    m_MainGfxBlockSize: 134217728
+    m_ThreadGfxBlockSize: 134217728
+    m_CacheBlockSize: 16777216
+    m_TypetreeBlockSize: 8388608
+    m_ProfilerBlockSize: 16777216
+    m_ProfilerEditorBlockSize: 1048576
+    m_BucketAllocatorGranularity: 16
+    m_BucketAllocatorBucketsCount: 8
+    m_BucketAllocatorBlockSize: 33554432
+    m_BucketAllocatorBlockCount: 8
+    m_ProfilerBucketAllocatorGranularity: -1
+    m_ProfilerBucketAllocatorBucketsCount: -1
+    m_ProfilerBucketAllocatorBlockSize: -1
+    m_ProfilerBucketAllocatorBlockCount: -1
+    m_TempAllocatorSizeMain: 16777216
+    m_JobTempAllocatorBlockSize: 2097152
+    m_BackgroundJobTempAllocatorBlockSize: 1048576
+    m_JobTempAllocatorReducedBlockSize: 262144
+    m_TempAllocatorSizeGIBakingWorker: 262144
+    m_TempAllocatorSizeNavMeshWorker: 65536
+    m_TempAllocatorSizeAudioWorker: 65536
+    m_TempAllocatorSizeCloudWorker: 32768
+    m_TempAllocatorSizeGfx: 262144
+    m_TempAllocatorSizeJobWorker: 2097152
+    m_TempAllocatorSizeBackgroundWorker: 2097152
+    m_TempAllocatorSizePreloadManager: 33554432
+  m_PlatformMemorySettings:
+    1:
+      m_MainAllocatorBlockSize: 134217728
+      m_ThreadAllocatorBlockSize: 134217728
+      m_MainGfxBlockSize: 134217728
+      m_ThreadGfxBlockSize: 134217728
+      m_CacheBlockSize: 16777216
+      m_TypetreeBlockSize: 8388608
+      m_ProfilerBlockSize: 16777216
+      m_ProfilerEditorBlockSize: -1
+      m_BucketAllocatorGranularity: 16
+      m_BucketAllocatorBucketsCount: 8
+      m_BucketAllocatorBlockSize: 4194304
+      m_BucketAllocatorBlockCount: 1
+      m_ProfilerBucketAllocatorGranularity: -1
+      m_ProfilerBucketAllocatorBucketsCount: -1
+      m_ProfilerBucketAllocatorBlockSize: -1
+      m_ProfilerBucketAllocatorBlockCount: -1
+      m_TempAllocatorSizeMain: 4194304
+      m_JobTempAllocatorBlockSize: 16777216
+      m_BackgroundJobTempAllocatorBlockSize: 8388608
+      m_JobTempAllocatorReducedBlockSize: 262144
+      m_TempAllocatorSizeGIBakingWorker: 1048576
+      m_TempAllocatorSizeNavMeshWorker: 262144
+      m_TempAllocatorSizeAudioWorker: 65536
+      m_TempAllocatorSizeCloudWorker: 32768
+      m_TempAllocatorSizeGfx: 1048576
+      m_TempAllocatorSizeJobWorker: 2097152
+      m_TempAllocatorSizeBackgroundWorker: 2097152
+      m_TempAllocatorSizePreloadManager: 2097152

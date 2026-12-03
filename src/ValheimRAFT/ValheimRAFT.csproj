@@ -1,0 +1,79 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+    <!--  for thunderstore version sync-->
+    <PropertyGroup>
+        <SyncTargets>valheimraft-release-thunderstore,valheimraft-beta-thunderstore</SyncTargets>
+    </PropertyGroup>
+
+    <Import Project="$(SolutionDir)build\base.props"/>
+    <Import Project="$(SolutionDir)build\valheim.props"/>
+    <Import Project="$(SolutionDir)build\valheimraft_version.props"/>
+    <Import Project="$(SolutionDir)build\static_version_generator.targets"/>
+    <Import Project="$(SolutionDir)build\thunderstore_manifest_update.targets"/>
+
+    <!--  This lets SolutionPostBuild.csproj know if this project has built  -->
+    <Import Project="$(SolutionDir)build\build_ready.targets"/>
+
+    <PropertyGroup>
+        <Configuration Condition=" '$(Configuration)' == '' ">Debug;VALHEIM_RAFT</Configuration>
+        <Platform Condition=" '$(Platform)' == '' ">AnyCPU</Platform>
+        <ProjectGuid>{6015B165-2627-40A7-8CA1-3E6B6CD7CB49}</ProjectGuid>
+        <OutputType>Library</OutputType>
+        <AssemblyName>ValheimRAFT</AssemblyName>
+        <RootNamespace>ValheimRAFT</RootNamespace>
+        <FileAlignment>512</FileAlignment>
+        <Configurations>Debug;Release;Release Archive;Debug Run ClientServer;Debug Run Client;ReleaseBETA Archive;Debug Run Server;Release Run Server;Release Run ClientServer;ModSyncOnly</Configurations>
+        <Platforms>AnyCPU</Platforms>
+        <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    </PropertyGroup>
+
+    <!-- Required for vehicle syncing (lots of players not using bepinex config manager)   -->
+    <ItemGroup>
+        <Reference Include="ServerSync" Version="1.20.0">
+            <HintPath>$(SolutionDir)\Dependencies\ServerSync.dll</HintPath>
+        </Reference>
+    </ItemGroup>
+
+    <ItemGroup Label="Local Dependencies">
+        <ProjectReference Include="..\Shared\Shared.csproj"/>
+        <ProjectReference Include="..\DynamicLocations\DynamicLocations.csproj"/>
+        <ProjectReference Include="..\ZdoWatcher\ZdoWatcher.csproj"/>
+        <ProjectReference Include="..\ValheimVehicles\ValheimVehicles.csproj"/>
+    </ItemGroup>
+
+    <PropertyGroup>
+        <SentryDSN>https://e720adb5b1a1fdb40d073635eb76817d@o243490.ingest.sentry.io/4506613652586496</SentryDSN>
+    </PropertyGroup>
+    <ItemGroup>
+        <AssemblyAttribute Include="Properties.CustomAssemblyAttributes">
+            <_Parameter1>"$(SentryDSN)"</_Parameter1>
+        </AssemblyAttribute>
+    </ItemGroup>
+    <ItemGroup>
+        <Content Include=".gitignore"/>
+        <Content Include="Assets\Translations\English\valheimraft.json"/>
+        <Content Include="docs\ValheimRAFT_AutoDoc.md"/>
+        <Content Include="docs\ConfigOutput.md"/>
+        <Content Include="src\ValheimRAFT\README.md"/>
+        <Content Include="Thunderstore\icon.png"/>
+        <Content Include="Thunderstore\manifest.json"/>
+    </ItemGroup>
+
+    <!--  Other bepinex plugins  -->
+    <ItemGroup>
+        <!--        <Reference Include="SentryUnityWrapper">-->
+        <!--            <HintPath>$(SolutionDir)\src\SentryUnityWrapper\bin\Debug\SentryUnityWrapper.dll</HintPath>-->
+        <!--            <Private>False</Private>-->
+        <!--        </Reference>-->
+        <Reference Include="PlanBuild">
+            <HintPath>$(SolutionDir)\libs\PlanBuild.dll</HintPath>
+            <Private>False</Private>
+        </Reference>
+    </ItemGroup>
+    <ItemGroup>
+        <Folder Include="docs-images\"/>
+        <Folder Include="docs\assets\"/>
+        <Folder Include="Generated\"/>
+        <Folder Include="ValheimRAFT.Patches\"/>
+    </ItemGroup>
+</Project>
