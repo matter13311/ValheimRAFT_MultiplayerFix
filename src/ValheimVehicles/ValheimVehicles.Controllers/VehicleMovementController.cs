@@ -3818,9 +3818,11 @@
     {
       if (VehicleGuiMenuConfig.HasAutoAnchorDelay.Value)
       {
-        var autoDelayInMS = VehicleGuiMenuConfig.AutoAnchorDelayTime.Value * 1000f;
+        // MonoBehaviour.Invoke takes seconds. This used to multiply by 1000,
+        // turning a 10 second delay into ~2.8 hours.
+        var autoDelayInSeconds = VehicleGuiMenuConfig.AutoAnchorDelayTime.Value;
         Invoke(nameof(DelayedAnchor),
-          autoDelayInMS);
+          autoDelayInSeconds);
         HasPendingAnchor = true;
         return;
       }
@@ -3875,6 +3877,7 @@
     {
       if (!m_nview) return;
       if (m_nview == null) return;
+      if (m_nview.m_zdo == null) return;
 
       var zdoTargetHeight = m_nview.m_zdo.GetFloat(
         VehicleZdoVars.VehicleTargetHeight,
@@ -3885,6 +3888,13 @@
     internal void RPC_TargetHeight(long sender, float value)
     {
       TargetHeight = value;
+
+      // Persist it when we own the vehicle, so the periodic SyncTargetHeight
+      // does not revert the value back to the stale ZDO height.
+      if (m_nview != null && m_nview.IsValid() && m_nview.IsOwner())
+      {
+        m_nview.GetZDO().Set(VehicleZdoVars.VehicleTargetHeight, value);
+      }
     }
 
     // duplicate of VehicleConfigSync
@@ -4234,19 +4244,39 @@
 
       if (Mathf.Approximately(_previousTargetHeight, TargetHeight)) return;
 
-
-      m_nview.GetZDO().Set(VehicleZdoVars.VehicleTargetHeight, TargetHeight);
-
       Manager.UpdateShipEffects();
 
-      if (lastSyncTargetHeight > 2f)
+      if (m_nview.IsOwner())
       {
-        m_nview.InvokeRPC(0, nameof(RPC_TargetHeight), TargetHeight);
-        lastSyncTargetHeight = 0f;
+        // The owner runs the physics and is the source of truth for the ZDO.
+        m_nview.GetZDO().Set(VehicleZdoVars.VehicleTargetHeight, TargetHeight);
+
+        if (lastSyncTargetHeight > 2f)
+        {
+          m_nview.InvokeRPC(0, nameof(RPC_TargetHeight), TargetHeight);
+          lastSyncTargetHeight = 0f;
+        }
+        else
+        {
+          lastSyncTargetHeight += Time.fixedDeltaTime;
+        }
       }
       else
       {
-        lastSyncTargetHeight += Time.fixedDeltaTime;
+        // A non-owner cannot reliably write the owner's ZDO, and the owner
+        // re-reads the ZDO every 2s, which used to wipe out the driver's
+        // input. Send the new height straight to the owner instead
+        // (throttled to ~10 updates per second).
+        if (lastSyncTargetHeight >= 0.1f)
+        {
+          var owner = m_nview.GetZDO().GetOwner();
+          m_nview.InvokeRPC(owner != 0L ? owner : 0L, nameof(RPC_TargetHeight), TargetHeight);
+          lastSyncTargetHeight = 0f;
+        }
+        else
+        {
+          lastSyncTargetHeight += Time.fixedDeltaTime;
+        }
       }
 
       if (forceUpdate && lastForceUpdateTimer is >= 0f and < 0.2f)
@@ -4473,7 +4503,32 @@
       }
 
       OnAnchorKeyPress();
+
+      // HaveControllingPlayer() only checks that this vehicle has a steering
+      // wheel, not that the local player is using it. Without this guard every
+      // client near any vehicle turned its own Jump/Crouch into ascend/descend
+      // for that vehicle, so the ship owner (often the host) could move a ship
+      // nobody was steering.
+      if (!IsLocalPlayerControllingThisVehicle())
+      {
+        ClearAutoClimbState();
+        return;
+      }
+
       OnFlightControls();
+    }
+
+    /// <summary>
+    /// True only when the local player is attached to a steering wheel that
+    /// belongs to this vehicle.
+    /// </summary>
+    public bool IsLocalPlayerControllingThisVehicle()
+    {
+      var player = Player.m_localPlayer;
+      if (player == null || !player.IsAttached()) return false;
+      if (player.m_doodadController is not SteeringWheelComponent wheel) return false;
+      var controllers = wheel.ControllersInstance;
+      return controllers != null && controllers.MovementController == this;
     }
 
 
@@ -4812,9 +4867,11 @@
       if (vehicleRam && vehicleRam.m_owner != owner)
       {
         vehicleRam.m_owner = owner;
-        if (vehicleRam.m_nview)
+        // ZDO owner is the peer/session id, not the character profile id.
+        var ownerPeerId = owner != null ? owner.GetOwner() : 0L;
+        if (vehicleRam.m_nview && ownerPeerId != 0L)
         {
-          vehicleRam.m_nview.GetZDO().SetOwner(targetPlayerId);
+          vehicleRam.m_nview.GetZDO().SetOwner(ownerPeerId);
         }
       }
     }
@@ -4847,11 +4904,18 @@
       var isLocalPlayer = targetPlayer == Player.m_localPlayer;
       var previousUserId = previousPlayer?.GetPlayerID() ?? 0L;
 
+      // ZDO ownership must use the peer/session id (targetPlayer.GetOwner()),
+      // not the character's profile id (GetPlayerID()). Using the profile id
+      // left the vehicle owned by a "peer" that does not exist, so the game
+      // treated it as orphaned and handed it back to the nearest peer
+      // (usually the host), breaking ascend/descend for the driver.
       var playerOwner = targetPlayer.GetOwner();
 
-
       PiecesController.UpdateOwnerSwitchTime();
-      PiecesController.ClaimOwnershipAllPieces(targetPlayerId);
+      if (playerOwner != 0L)
+      {
+        PiecesController.ClaimOwnershipAllPieces(playerOwner);
+      }
 
       if (previousUserId != targetPlayerId || previousUserId == 0L)
       {
