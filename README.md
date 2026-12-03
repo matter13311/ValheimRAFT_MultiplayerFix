@@ -1,3 +1,10 @@
+> **ValheimRAFT_MultiplayerFix: unofficial fork.**
+> This repository is a modified copy of [zolantris/ValheimMods](https://github.com/zolantris/ValheimMods)
+> at tag `ValheimRAFT-v5.1.3`, with multiplayer flight and ship ownership fixes for ValheimRAFT.
+> It is not affiliated with or supported by zolantris. Licensed under GPL-3.0 like the original.
+> Fork changes: see the commits after the import commit, and `thunderstore/ValheimRAFT_MultiplayerFix/`.
+> The original README follows unchanged.
+
 # ValheimMods
 
 A collection of Valheim mods maintained by zolantris. Many of these mods were
