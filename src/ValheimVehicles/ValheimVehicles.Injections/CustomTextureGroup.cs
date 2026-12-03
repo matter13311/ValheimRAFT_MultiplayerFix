@@ -104,6 +104,21 @@ public class CustomTextureGroup
         }
 
         /*
+         * Fork fallback: the package may be installed under any folder name
+         * (e.g. <Team>-ValheimRAFT_MultiplayerFix), so look next to this DLL.
+         */
+        if (files.Length == 0)
+        {
+          var dllDir = Path.GetDirectoryName(typeof(CustomTextureGroup).Assembly.Location);
+          if (!string.IsNullOrEmpty(dllDir) &&
+              Directory.Exists(Path.Combine(dllDir, "Assets", groupName)))
+          {
+            Logger.LogDebug($"Resolving assets from plugin dll folder {dllDir}");
+            files = GetFiles(groupName, dllDir);
+          }
+        }
+
+        /*
          * this log will not be reached if the "guess" path matches
          */
         if (files.Length == 0)
