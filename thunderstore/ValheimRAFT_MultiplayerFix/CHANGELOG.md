@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.1
+
+- Fix text on the steering wheel showing raw keys like `valheim_vehicles_anchor_state_anchored`
+  (1.0.0 was packaged wrong, so translation files and sail images were not installed in the right folders).
+- Fix needing to press Interact several times to take the steering wheel.
+
 ## 1.0.0
 
 Based on ValheimRAFT 5.1.3 by zolantris.

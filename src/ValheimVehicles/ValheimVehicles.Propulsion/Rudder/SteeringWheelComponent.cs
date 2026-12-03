@@ -336,12 +336,10 @@ public class SteeringWheelComponent : MonoBehaviour, IAnimatorHandler, Hoverable
     if (!isActiveAndEnabled) return false;
     if (ControllersInstance == null || ControllersInstance.MovementController == null || ControllersInstance.OnboardController == null || ControllersInstance.PiecesController == null) return false;
 
-    // prevent interacting with same wheel while already controlling wheel and leaving controls
-    if (user == m_lastAttachedHumanoid)
-    {
-      m_lastAttachedHumanoid = null;
-      return false;
-    }
+    // Fork fix: ignore the repeated calls Valheim sends while the key is held
+    // (same as vanilla ShipControlls). The old "ignore every second press"
+    // toggle swallowed real presses, so mounting often needed several presses.
+    if (hold) return false;
     m_lastAttachedHumanoid = user;
 
     if (alt && !hold)
@@ -393,7 +391,7 @@ public class SteeringWheelComponent : MonoBehaviour, IAnimatorHandler, Hoverable
         Logger.LogDebug(
           $"Interact PlayerId {playerInstance.GetPlayerID()}, currentPlayerId: {player.GetPlayerID()}");
         if (playerInstance.GetPlayerID() != player.GetPlayerID()) continue;
-        if (ControllersInstance == null || ControllersInstance.MovementController) continue;
+        if (ControllersInstance == null || ControllersInstance.MovementController == null) continue;
         ControllersInstance.MovementController.SendRequestControl(
           playerInstance.GetPlayerID());
         return true;

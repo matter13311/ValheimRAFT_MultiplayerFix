@@ -1,6 +1,6 @@
 {
   "name": "ValheimRAFT_MultiplayerFix",
-  "version_number": "1.0.0",
+  "version_number": "1.0.1",
   "website_url": "https://github.com/matter13311/ValheimRAFT_MultiplayerFix",
   "description": "Unofficial fork of zolantris' ValheimRAFT 5.1.3 with multiplayer flight and ship ownership fixes. Replaces ValheimRAFT: do not install both. Not affiliated with the original author.",
   "dependencies": [
