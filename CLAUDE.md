@@ -117,6 +117,10 @@ update it after changing the config.
   `OnControllingWithHotKeyPress` (and unguarded for land vehicles in `Update`), so one anchor press toggled every
   nearby ship. The host's log showed two "toggling vehicleShip anchor" lines per press. Now behind the guard.
 
+- 1.1.4 (released 2026-12-04): explosive cannonball recipe makes 5 per craft
+  (upstream 1; `ItemConfig.Amount` in `RegisterCannonballExplosiveItemPrefab`). Cost unchanged: 1 BlackMetal,
+  1 Coal. Solid cannonballs already make 10 per Bronze (`Recipe_CannonballSolid`).
+
 ## Building
 
 - Built with .NET SDK 9.0.202: `global.json` rollForward was changed to latestMajor.

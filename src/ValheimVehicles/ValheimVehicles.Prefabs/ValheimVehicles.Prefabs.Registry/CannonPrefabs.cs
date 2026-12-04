@@ -424,6 +424,8 @@ public class CannonPrefabs : RegisterPrefab<CannonPrefabs>
       RepairStation = "forge",
       Enabled = CannonPrefabConfig.EnableCannons.Value,
       Requirements = PrefabRecipeConfig.GetRequirements(prefab.name),
+      // Fork: 5 per craft (upstream 1). Black Metal is scarce; solid cannonballs make 10 per Bronze.
+      Amount = 5,
       PieceTable = PrefabRegistryController.GetPieceTableName()
     };
     var customItem = new CustomItem(prefab, true, itemConfig);

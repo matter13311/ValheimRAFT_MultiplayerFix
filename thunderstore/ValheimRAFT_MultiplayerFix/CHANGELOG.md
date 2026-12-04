@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.4
+
+- Explosive cannonballs now make 5 per craft instead of 1 (same cost: 1 Black Metal, 1 Coal at the forge).
+  Solid cannonballs still make 10 per Bronze.
+
 ## 1.1.3
 
 Multiplayer fixes. **Everyone on the server needs 1.1.3.**
