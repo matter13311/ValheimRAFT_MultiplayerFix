@@ -21,6 +21,14 @@ If the official mod already works for you, use the official mod.
 3. **Ships moving when nobody is steering.** Pressing Jump/Crouch near any ship with a steering wheel could make it
    go up/down, even when you were not at the wheel. Now only the player holding that ship's wheel controls it.
 4. **Auto-anchor delay.** `AutoAnchorDelayTimeInSeconds` was multiplied by 1000 (10 s became ~2.8 hours).
+5. **Steering wheel.** Taking the wheel needed several Interact presses.
+6. **Cannons.** Auto-firing cannons on ships never fired, and cannons used up cannonballs when they could not fire.
+
+This fork also adds:
+
+- **Cannon aim preview.** Hold Block at the steering wheel to see where the selected cannon group will land.
+- **Cannon (turret) piece (experimental).** An auto-aiming cannon that the original mod only includes in debug
+  builds. Everyone on the server must run this fork before one is placed.
 
 Everything else is identical to ValheimRAFT 5.1.3.
 

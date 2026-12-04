@@ -41,7 +41,7 @@ namespace ValheimVehicles.SharedScripts.Structs
 #endif
     }
 
-    public static List<CannonFireData> CreateListOfCannonFireDataFromTargetController(TargetController targetController, HashSet<CannonController> firingGroup, out int ammoSolidUsage, out int ammoExplosiveUsage)
+    public static List<CannonFireData> CreateListOfCannonFireDataFromTargetController(TargetController targetController, HashSet<CannonController> firingGroup, out int ammoSolidUsage, out int ammoExplosiveUsage, bool isManualFiring = true)
     {
       ammoSolidUsage = 0;
       ammoExplosiveUsage = 0;
@@ -63,8 +63,15 @@ namespace ValheimVehicles.SharedScripts.Structs
         if (cannonController == null) continue;
         var barrelCount = cannonController.GetBarrelCount();
 
+        // Check whether the cannon can fire before reserving ammo. Reserving first charged ammo for cannons
+        // that were reloading, had no powder barrel or (for auto fire) had no target.
+        var remainingForVariant = cannonController.AmmoVariant == CannonballVariant.Solid
+          ? totalAmmoSolid - ammoSolidUsage
+          : totalAmmoExplosive - ammoExplosiveUsage;
+        // Auto fire (isManualFiring=false) also requires the turret to have a target and be aimed at it.
+        if (!cannonController.CanFire(isManualFiring, remainingForVariant)) continue;
+
         var deltaAmmoUsage = AmmoController.UpdateConsumedAmmo(cannonController.AmmoVariant, barrelCount, ref ammoSolidUsage, ref ammoExplosiveUsage, totalAmmoSolid, totalAmmoExplosive);
-        if (!cannonController.CanFire(true, deltaAmmoUsage)) continue;
         // skip cannons that cannot fire due to ammo not being available.
         if (deltaAmmoUsage == 0) continue;
 

@@ -34,6 +34,18 @@ update it after changing the config.
 - 1.0.1, `SteeringWheelComponent.Interact`: the wheel ignored every 2nd press (a toggle via `m_lastAttachedHumanoid`).
   It now ignores `hold` calls like vanilla ShipControlls, and an inverted null check is fixed.
 
+- 1.1.0, cannons (aim preview tested in game; turrets and auto-fire not yet):
+  - `CannonPrefabs.OnRegister`: the Cannon (turret) piece is registered in release builds (upstream: DEBUG only).
+  - `TargetController`: ship turrets never auto-fired (the vehicle's `m_nview` was only set by a manual fire). Also
+    fixed: auto-fire RPC used `SendNearby` (server only), its receiver used `GetComponentInChildren` (misses vehicles),
+    `AutoFireCannons` keyed a dictionary by bool (threw with 2+ turrets), auto-fire requested every idle turret every
+    FixedUpdate (now only aimed turrets, throttled 0.5 s). Player defense radius now follows config.
+  - `CannonFireData`: ammo was reserved before `CanFire`, so reloading/no-powder cannons used ammo.
+  - `CannonPrefabConfig`: several settings (protection range, aim Y rotation, aim offset/speed, audio, firing delay)
+    were only applied on SettingChanged. New `Cannon_ShowAimPreview`.
+  - New `CannonAimPreview` (SharedScripts): local arc + landing ring for the selected manual group while holding
+    Block at the wheel/control center.
+
 ## Building
 
 - Built with .NET SDK 9.0.202: `global.json` rollForward was changed to latestMajor.

@@ -327,9 +327,16 @@ namespace ValheimVehicles.SharedScripts
       }
 
 #if VALHEIM
-      if (autoFire && m_nview && m_nview.IsOwner())
+      // The vehicle's TargetController has no ZNetView of its own; resolve it lazily from the vehicle manager.
+      // Previously this checked m_nview directly, which stayed null on vehicles until a manual fire happened,
+      // so auto turrets on ships never fired.
+      if (autoFire && autoTargetCannonControllers.Count > 0 && Time.time >= _nextAutoFireRequestTime)
       {
-        Request_AutoFireCannons();
+        var nv = GetNetView(true);
+        if (nv != null && nv.IsValid() && nv.IsOwner())
+        {
+          Request_AutoFireCannons();
+        }
       }
 #else
       if (autoFire)
@@ -438,7 +445,8 @@ namespace ValheimVehicles.SharedScripts
         }
 
         sphere.includeLayers = LayerHelpers.CharacterLayerMask;
-        sphere.radius = MaxDefendSearchRadius;
+        // Use the static (config driven) radius. The instance field is only a copy taken at construction.
+        sphere.radius = MAX_DEFEND_SEARCH_RADIUS;
         sphere.isTrigger = true;
 
         var trigger = go.AddComponent<DefenseAreaTrigger>();
@@ -485,29 +493,35 @@ namespace ValheimVehicles.SharedScripts
   #region RPC NETWORKING
 
 #if VALHEIM
+    /// <summary>
+    /// Minimum time between auto-fire requests. Prevents the same (not yet fired) cannons from being requested,
+    /// and their ammo charged, on every FixedUpdate while the RPC is still in flight.
+    /// </summary>
+    public static float AutoFireRequestInterval = 0.5f;
+    private float _nextAutoFireRequestTime;
+
     public void Request_AutoFireCannons()
     {
       if (autoTargetCannonControllers.Count < 1) return;
-      if (!m_nview)
-      {
-        m_nview = GetComponentInParent<ZNetView>();
-      }
-      if (!m_nview)
-      {
-        LoggerProvider.LogWarning("cannonController missing znetview!");
-        return;
-      }
-      if (!m_nview.IsValid()) return;
-      var zdo = m_nview.GetZDO();
+      var nv = GetNetView(true);
+      if (nv == null || !nv.IsValid()) return;
+      var zdo = nv.GetZDO();
+      if (zdo == null) return;
 
-      var cannonFireDataList = CannonFireData.CreateListOfCannonFireDataFromTargetController(this, autoTargetCannonControllers, out var ammoSolidUsage, out var ammoExplosiveUsage);
+      // isManualFiring=false: only include turrets that have a target and are aimed at it.
+      // Previously every idle turret was included (and its ammo charged) on every FixedUpdate.
+      var cannonFireDataList = CannonFireData.CreateListOfCannonFireDataFromTargetController(this, autoTargetCannonControllers, out var ammoSolidUsage, out var ammoExplosiveUsage, false);
 
       if (cannonFireDataList.Count == 0) return;
+
+      _nextAutoFireRequestTime = Time.time + AutoFireRequestInterval;
 
       var pkg = new ZPackage();
       pkg.Write(zdo.m_uid);
       CannonFireData.WriteListToPackage(pkg, cannonFireDataList);
-      AutoFireCannonGroup_RPC.SendNearby(pkg, zdo, 150f);
+      // SendNearby only works on the server, so it silently did nothing when a client owned the ship.
+      // Send to everyone like the manual fire RPC does.
+      AutoFireCannonGroup_RPC.Send(pkg);
 
       if (m_nview.IsOwner())
       {
@@ -527,20 +541,20 @@ namespace ValheimVehicles.SharedScripts
       }
     }
 
-    public ZNetView? GetNetView()
+    public ZNetView? GetNetView(bool quiet = false)
     {
       if (!m_nview)
       {
         if (_piecesController)
         {
-          m_nview = _piecesController.Manager.m_nview;
+          m_nview = _piecesController.Manager != null ? _piecesController.Manager.m_nview : null;
         }
         else
         {
           m_nview = GetComponentInParent<ZNetView>();
         }
       }
-      if (!m_nview)
+      if (!m_nview && !quiet)
       {
         LoggerProvider.LogWarning("cannonController missing znetview!");
       }
@@ -622,6 +636,7 @@ namespace ValheimVehicles.SharedScripts
     public IEnumerator ScheduleGroupCannonSync_Coroutine()
     {
       yield return new WaitForSeconds(0.2f);
+      GetNetView(true);
       if (ZNet.instance == null || groupsToSync.Count == 0 || m_nview == null || !m_nview.IsValid())
       {
         yield break;
@@ -685,8 +700,8 @@ namespace ValheimVehicles.SharedScripts
       // allocate/read the rest of the package after finding object.
       var cannonFireDataList = CannonFireData.ReadListFromPackage(package);
 
-      // can be a child for the handheld version.
-      var targetController = targetControllerObj.GetComponentInChildren<TargetController>();
+      // Vehicles keep their TargetController on the pieces controller, which is not a child of the vehicle's netview object.
+      var targetController = GetTargetControllerFromNetViewRoot(targetControllerObj);
       if (!targetController)
       {
         LoggerProvider.LogWarning($"targetController with zdoid: {targetControllerZDOID} not found on object {targetControllerObj.name}. CannonController should exist otherwise we cannot instantiate cannonball without collision issues");
@@ -792,7 +807,14 @@ namespace ValheimVehicles.SharedScripts
 
     private IEnumerator AutoFireCannons(List<CannonFireData> cannonFiringDataList)
     {
-      var objToCannonControllerMap = autoTargetCannonControllers.ToDictionary(x => x.gameObject != null, x => x);
+      // Keyed by GameObject. This was keyed by `x.gameObject != null` (a bool), which threw with 2+ turrets
+      // and otherwise mapped every cannon object to the first turret.
+      var objToCannonControllerMap = new Dictionary<GameObject, CannonController>();
+      foreach (var autoCannon in autoTargetCannonControllers)
+      {
+        if (autoCannon == null) continue;
+        objToCannonControllerMap[autoCannon.gameObject] = autoCannon;
+      }
 
       foreach (var cannonFireData in cannonFiringDataList)
       {
@@ -812,7 +834,9 @@ namespace ValheimVehicles.SharedScripts
           }
         }
         if (!cannonController) continue;
-        yield return FireCannonDelayed(cannonController, cannonFireData, FiringDelayPerCannon, false);
+        // The ship owner already checked target and alignment when building this data (and charged the ammo).
+        // Fire on that decision so every peer shows the shot, even if its local copy of the turret lags behind.
+        yield return FireCannonDelayed(cannonController, cannonFireData, FiringDelayPerCannon, true);
       }
 
       yield return new WaitForSeconds(FiringCooldown);
@@ -858,6 +882,12 @@ namespace ValheimVehicles.SharedScripts
       {
         if (player == null) continue;
         if (!_playerAreaTriggers.TryGetValue(player, out var trigger) || trigger == null) continue;
+
+        // Apply config changes to triggers that already exist.
+        if (trigger.triggerCollider is SphereCollider sphere && !Mathf.Approximately(sphere.radius, MAX_DEFEND_SEARCH_RADIUS))
+        {
+          sphere.radius = MAX_DEFEND_SEARCH_RADIUS;
+        }
 
         trigger.Prune(); // Clean out null/dead refs
 
@@ -1112,6 +1142,9 @@ namespace ValheimVehicles.SharedScripts
           SetGroup(GetNextGroup(1));
         }
       }
+
+      // Only the local player's controls reach here, so the preview is only drawn for the person aiming.
+      CannonAimPreview.Request(this, lastManualGroup);
 
       _lastBlock = block;
       _lastMoveDir = moveDir;

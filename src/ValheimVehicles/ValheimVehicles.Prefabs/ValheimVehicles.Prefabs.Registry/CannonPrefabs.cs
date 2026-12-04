@@ -680,10 +680,9 @@ public class CannonPrefabs : RegisterPrefab<CannonPrefabs>
 
     RegisterCannonFixedPrefab();
 
-#if DEBUG
-    // not ready for prod.
+    // Upstream only registers the turret in DEBUG builds ("not ready for prod").
+    // This fork enables it as an experimental piece, together with the auto-fire fixes in TargetController.
     RegisterCannonTurretPrefab();
-#endif
 
     RegisterPowderBarrelPrefab();
     RegisterCannonAreaControllerTelescopePrefab();

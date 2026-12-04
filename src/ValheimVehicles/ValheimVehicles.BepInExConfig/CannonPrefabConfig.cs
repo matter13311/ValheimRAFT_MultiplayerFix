@@ -13,6 +13,7 @@ public class CannonPrefabConfig : BepInExBaseConfig<CannonPrefabConfig>
   public static ConfigEntry<bool> EnableCannons = null!;
 
   public static ConfigEntry<bool> Cannon_HasFireAudio = null!;
+  public static ConfigEntry<bool> Cannon_ShowAimPreview = null!;
   public static ConfigEntry<float> Cannon_ReloadTime = null!;
   public static ConfigEntry<float> CannonHandHeld_ReloadTime = null!;
   public static ConfigEntry<float> CannonHandHeld_ReloadStamina = null!;
@@ -123,6 +124,7 @@ public class CannonPrefabConfig : BepInExBaseConfig<CannonPrefabConfig>
   public void SetupCannonPrefab(ConfigFile config)
   {
     Cannon_HasFireAudio = config.BindUnique(VehicleCannonsSection, "Cannon_HasFireAudio", true, ConfigHelpers.CreateConfigDescription("Allows toggling the cannon fire audio", false, false));
+    Cannon_ShowAimPreview = config.BindUnique(VehicleCannonsSection, "Cannon_ShowAimPreview", true, ConfigHelpers.CreateConfigDescription("Shows the predicted path and landing spot of the selected manual cannon group while holding Block at a steering wheel or cannon control center. Only the player aiming sees it.", false, false));
     Cannon_HasReloadAudio = config.BindUnique(VehicleCannonsSection, "UNSTABLE_Cannon_HasReloadAudio", false, ConfigHelpers.CreateConfigDescription("Allows toggling the reload audio. Unstable b/c it does not sound great when many of these are fired together.", false, false));
 
     Cannon_FireVelocity = config.BindUnique(VehicleCannonsSection, "Cannon_FireVelocity", 90f, ConfigHelpers.CreateConfigDescription("Allows setting cannon firing velocity", true, false, new AcceptableValueRange<float>(90f, 300f)));
@@ -158,6 +160,18 @@ public class CannonPrefabConfig : BepInExBaseConfig<CannonPrefabConfig>
     TargetController.UpdateCannonTiltSpeedLerp();
     TargetController.CannonControlCenterDiscoveryRadius = CannonControlCenter_DiscoveryRadius.Value;
     CannonController.ReloadTimeOverride = Cannon_ReloadTime.Value;
+    // These were only applied in SettingChanged, so the config value was ignored until edited in-game.
+    TargetController.MAX_DEFEND_SEARCH_RADIUS = CannonPlayerProtectionRangeRadius.Value;
+    TargetController.FiringDelayPerCannon = Cannon_FiringDelayPerCannon.Value;
+    CannonController.CannonAimingCenterOffsetY = CannonAutoAimYOffset.Value;
+    CannonController.CannonAimSpeed = CannonAutoAimSpeed.Value;
+    CannonController.MaxFiringRotationYOverride = CannonAimMaxYRotation.Value;
+    CannonController.HasFireAudio = Cannon_HasFireAudio.Value;
+    CannonController.CannonFireAudioVolume = Cannon_FireAudioVolume.Value;
+    CannonController.HasReloadAudio = Cannon_HasReloadAudio.Value;
+    CannonController.CannonReloadAudioVolume = Cannon_ReloadAudioVolume.Value;
+    CannonAimPreview.IsEnabled = Cannon_ShowAimPreview.Value;
+    Cannon_ShowAimPreview.SettingChanged += (sender, args) => CannonAimPreview.IsEnabled = Cannon_ShowAimPreview.Value;
 
 
     //events.
