@@ -55,6 +55,11 @@ update it after changing the config.
     ballistic direction recomputed per barrel at fire time (max 5 deg from the barrel), and fires once the barrel is
     within 3 deg (was 0.5). `CannonAutoAimYOffset` default 1 -> 0 (center of body).
 
+- 1.1.1 also: `Cannonball.IsOwnVehicleOrCrew` - explosive splash
+  (`GetCollisionsFromExplosion`) and direct hits skip the firing cannon's own vehicle pieces and players/tamed
+  creatures onboard it (via `VehicleOnboardController.GetCharacterVehicleMovementController`). Upstream splash hit
+  everything in radius. Handheld cannons unchanged.
+
 ## Building
 
 - Built with .NET SDK 9.0.202: `global.json` rollForward was changed to latestMajor.

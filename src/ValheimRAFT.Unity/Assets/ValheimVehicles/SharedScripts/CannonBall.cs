@@ -359,6 +359,9 @@ namespace ValheimVehicles.SharedScripts
       for (var i = 0; i < count; i++)
       {
         var col = allocatedColliders[i];
+        if (col == null) continue;
+        // Do not blow up the ship the cannon is mounted on, or the players / tamed animals on it.
+        if (IsOwnVehicleOrCrew(col)) continue;
         var hitPoint = col.ClosestPointOnBounds(explosionOrigin);
         var dir = (hitPoint - explosionOrigin).normalized;
 
@@ -522,6 +525,39 @@ namespace ValheimVehicles.SharedScripts
       return ValheimCompatibility.GetPrefabRoot(colliderTransform) == ValheimCompatibility.GetPrefabRoot(transform);
     }
 
+    /// <summary>
+    /// For cannons mounted on a vehicle: true if the collider belongs to that vehicle, or to a player or tamed
+    /// creature on board. Enemies that climb aboard are not protected. Handheld cannons are not affected.
+    /// </summary>
+    public bool IsOwnVehicleOrCrew(Collider otherCollider)
+    {
+#if VALHEIM
+      if (otherCollider == null || _controller == null || _controller.IsHandHeldCannon) return false;
+
+      var piecesController = _controller.PiecesController;
+      if (piecesController == null)
+      {
+        piecesController = _controller.GetComponentInParent<VehiclePiecesController>();
+        _controller.PiecesController = piecesController;
+      }
+      if (piecesController == null) return false;
+
+      var colliderTransform = otherCollider.transform;
+      if (colliderTransform.IsChildOf(piecesController.transform)) return true;
+      if (piecesController.Manager != null && colliderTransform.IsChildOf(piecesController.Manager.transform)) return true;
+
+      var character = otherCollider.GetComponentInParent<Character>();
+      if (character == null) return false;
+      if (!character.IsPlayer() && !character.IsTamed()) return false;
+
+      return VehicleOnboardController.GetCharacterVehicleMovementController(character.GetZDOID(), out var onboardController) &&
+             onboardController != null &&
+             onboardController.PiecesController == piecesController;
+#else
+      return false;
+#endif
+    }
+
     public bool IsCannonballCollider(Collider otherCollider)
     {
       if (otherCollider.name.StartsWith("cannonball"))
@@ -535,7 +571,7 @@ namespace ValheimVehicles.SharedScripts
     {
       var colliderTransform = other.collider.transform;
       // allow ignoring parent colliders and do not restore.
-      if (IsCannonballCollider(other.collider) || IsCollidingWithRoot(colliderTransform) || IsCollidingWithPrefabRoot(colliderTransform) || IsColliderRootInIgnoredTransform(colliderTransform) || IsTrackedCannonball(other))
+      if (IsCannonballCollider(other.collider) || IsCollidingWithRoot(colliderTransform) || IsCollidingWithPrefabRoot(colliderTransform) || IsColliderRootInIgnoredTransform(colliderTransform) || IsOwnVehicleOrCrew(other.collider) || IsTrackedCannonball(other))
       {
         foreach (var collider1 in Colliders)
         {

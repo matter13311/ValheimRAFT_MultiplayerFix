@@ -10,6 +10,8 @@ Cannon (turret) improvements.
 - The bright targeting lines are now off by default. The setting was renamed to `DEBUG_ShowCannonTargetingLines`
   so existing configs pick up the new default.
 - New: a faint, short trail of each turret shot. Turn it off with `Cannon_ShowAutoFireTracer`.
+- Explosive cannonballs from cannons on a ship no longer damage that ship, the players on it or tamed animals
+  on it. Enemies that climb aboard and other ships are still hit.
 - `CannonAutoAimYOffset` now defaults to 0 (aim at the center of the body). Existing configs keep their value;
   set it to 0 if turrets shoot over targets.
 
