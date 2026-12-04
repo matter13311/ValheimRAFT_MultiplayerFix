@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.3
+
+Multiplayer fixes. **Everyone on the server needs 1.1.3.**
+
+- Fix the anchor key toggling the anchor of every nearby ship, not just the one you are steering
+  (for example, anchoring your ship could un-anchor a friend's ship next to it).
+- Fix cannonballs being sent over the network. Other players' games could not load them and logged
+  "Missing prefab hash" thousands of times per second near turrets, which cost a lot of FPS.
+  This also fixes some shots leaving no cannonball and doing no damage.
+
 ## 1.1.2
 
 Turret and flight fixes, plus a cheaper one-barrel turret. **Everyone on the server needs 1.1.2.**

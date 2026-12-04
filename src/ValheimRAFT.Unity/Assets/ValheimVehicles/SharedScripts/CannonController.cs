@@ -841,7 +841,7 @@ namespace ValheimVehicles.SharedScripts
       {
         foreach (var shootingPart in shootingBarrelParts)
         {
-          var go = Instantiate(selectedCannonball, shootingPart.projectileLoader.position, shootingPart.projectileLoader.rotation, null);
+          var go = InstantiateLocalCannonball(selectedCannonball, shootingPart.projectileLoader.position, shootingPart.projectileLoader.rotation);
           go.name = $"cannonball_queue_{AmmoVariant}_{i}";
           var obj = go.GetComponent<Cannonball>();
           IgnoreVehicleColliders(obj);
@@ -914,6 +914,37 @@ namespace ValheimVehicles.SharedScripts
       }
     }
 
+    /// <summary>
+    /// Cannonballs are local-only objects. Every peer spawns its own copy of each shot from the fire RPC, so they
+    /// need no ZDO. Upstream created a networked ZDO for every pooled ball: other peers couldn't spawn them
+    /// ("Missing prefab hash" ~1000x per second) and, whenever this peer didn't own a ball's ZDO,
+    /// VehicleZSyncTransform turned off its gravity and pinned it to the ZDO position, so the shot never left the
+    /// barrel and did no damage.
+    /// </summary>
+    private static GameObject InstantiateLocalCannonball(GameObject prefab, Vector3 position, Quaternion rotation)
+    {
+#if VALHEIM
+      var previous = ZNetView.m_forceDisableInit;
+      ZNetView.m_forceDisableInit = true;
+      GameObject go;
+      try
+      {
+        go = Instantiate(prefab, position, rotation, null);
+      }
+      finally
+      {
+        ZNetView.m_forceDisableInit = previous;
+      }
+      var zSync = go.GetComponent<VehicleZSyncTransform>();
+      if (zSync != null) DestroyImmediate(zSync);
+      var cannonball = go.GetComponent<Cannonball>();
+      if (cannonball != null) cannonball.m_customZSyncTransform = null!;
+      return go;
+#else
+      return Instantiate(prefab, position, rotation, null);
+#endif
+    }
+
     public Cannonball GetPooledCannonball(BarrelPart barrelPart)
     {
       _trackedLoadedCannonballs.RemoveAll(x => x == null);
@@ -941,7 +972,7 @@ namespace ValheimVehicles.SharedScripts
         return null;
       }
 
-      var go = Instantiate(selectedCannonball, barrelPart.projectileLoader.position, barrelPart.projectileLoader.rotation, null);
+      var go = InstantiateLocalCannonball(selectedCannonball, barrelPart.projectileLoader.position, barrelPart.projectileLoader.rotation);
       var localCannonball = go.GetComponent<Cannonball>();
 
       if (cannonVariant == CannonVariant.HandHeld)

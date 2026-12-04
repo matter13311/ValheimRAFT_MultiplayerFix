@@ -105,6 +105,18 @@ update it after changing the config.
     to take effect. `ClampFlightTargetHeightLead` keeps TargetHeight within 6 m of the ship and starts a reversal
     from the ship's height (`VehicleMovementController.Ascend/Descend`, flying only).
 
+- 1.1.3 (packaged, not tested in game): cannonballs. In the friend's world on 1.1.2, manual shots sometimes fired
+  with no cannonball and no damage. Cannonballs had a ZNetView + `VehicleZSyncTransform`, so each pooled ball got
+  a networked ZDO. Other peers couldn't spawn them (`Missing prefab hash: 361088428` ~1000/s in the log), and
+  when the local peer didn't own a ball's ZDO, `VehicleZSyncTransform.SetGravity/SetKinematic` turned gravity off
+  and `ClientSync` pinned it to the ZDO position. Now `CannonController.InstantiateLocalCannonball` spawns them
+  with `ZNetView.m_forceDisableInit` (no ZDO) and removes the sync component. Every peer already spawns its own
+  copy of each shot from the fire RPC. The `NullReferenceException`s in that log are OdinArchitect's
+  `MultiFloorElevator`, not this mod.
+- 1.1.3: the anchor key was handled before the `IsLocalPlayerControllingThisVehicle()` guard in
+  `OnControllingWithHotKeyPress` (and unguarded for land vehicles in `Update`), so one anchor press toggled every
+  nearby ship. The host's log showed two "toggling vehicleShip anchor" lines per press. Now behind the guard.
+
 ## Building
 
 - Built with .NET SDK 9.0.202: `global.json` rollForward was changed to latestMajor.
@@ -135,9 +147,17 @@ update it after changing the config.
 
 ## Open issues
 
-- **Ship vanishes for ~0.5 s on the non-host's screen, and they fall through.** Probably the vehicle is being
-  unloaded and reloaded on that client; it happens while flying near land, along with loading stutter. Not
-  diagnosed yet. Next step: get the friend's `BepInEx/LogOutput.log` right after it happens.
+- **Ship vanishes on the non-host's screen, and they fall through** (seen 2026-12-04 01:07:46 and 01:09:35, user
+  was the client). In the client's log each event follows a multi-second freeze (no log lines at all, e.g.
+  01:09:35-01:09:42, while the base area with many Magic Storage units loaded), then "Stop doodad controlls" and
+  the ship's pieces being re-added (`WarnAboutDynamicRigidbodies` + "Convex Hull Generation Complete"). After the
+  01:09 event the ship stayed invisible for the client (minimap pin still shown) while the host could see it.
+  The host's log shows nothing unusual at that time. Root cause not found. The cannonball spam (fixed in 1.1.3)
+  made the client much slower near the base, so retest on 1.1.3 first. Workaround: `vehicle fixNearbyVehiclePositions`
+  or relog.
+- The host's game crashed at ~01:11:16 that night. Both LogOutput.log and Player.log just stop, with no error, so
+  it was a native crash; the crash dump would be in `%TEMP%\IronGate\Valheim\Crashes` on the host's PC.
+- Both players have ValheimRAFT logging at "All" (debug), e.g. `OnCollisionStay` lines every frame. Adds log I/O.
 - Not tested in game yet: the 1.0.1 wheel fix, and assets/translations loading with the new zip layout.
 - Ideas: raise `AutoAnchorDelayTimeInSeconds` to ~60, since the delay works now. The user's ship is ~390 pieces,
   below `ClusterRenderingPieceThreshold` (500).

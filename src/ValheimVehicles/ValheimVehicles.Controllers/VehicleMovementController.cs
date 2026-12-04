@@ -365,7 +365,7 @@
         var hasControllingPlayer = HaveControllingPlayer();
 
         // Edge case but the player could be detached. This guard allows the next anchor click if returning to the controls.
-        if (!hasControllingPlayer)
+        if (!hasControllingPlayer || !IsLocalPlayerControllingThisVehicle())
         {
           if (_isHoldingAnchor) _isHoldingAnchor = false;
           return;
@@ -4527,19 +4527,20 @@
         return;
       }
 
-      OnAnchorKeyPress();
-
       // HaveControllingPlayer() only checks that this vehicle has a steering
       // wheel, not that the local player is using it. Without this guard every
       // client near any vehicle turned its own Jump/Crouch into ascend/descend
       // for that vehicle, so the ship owner (often the host) could move a ship
-      // nobody was steering.
+      // nobody was steering. The anchor key has to be behind the same guard:
+      // anchoring your own ship also toggled the anchor of every nearby ship.
       if (!IsLocalPlayerControllingThisVehicle())
       {
+        if (_isHoldingAnchor) _isHoldingAnchor = false;
         ClearAutoClimbState();
         return;
       }
 
+      OnAnchorKeyPress();
       OnFlightControls();
     }
 
