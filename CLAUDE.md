@@ -1,0 +1,71 @@
+# ValheimRAFT_MultiplayerFix: notes for Claude
+
+This repo is an unofficial fork of zolantris/ValheimMods at tag `ValheimRAFT-v5.1.3`, published on Thunderstore as
+**UnpaidInterns-ValheimRAFT_MultiplayerFix** (https://thunderstore.io/c/valheim/p/UnpaidInterns/ValheimRAFT_MultiplayerFix/).
+GitHub: https://github.com/matter13311/ValheimRAFT_MultiplayerFix (remote `fork`, branch `main`; `origin` = zolantris).
+Local branch `fix/multiplayer-flight-control` tracks `fork/main`. The first commit is an orphan import of 8f610af8
+(the clone was shallow), so upstream history isn't here.
+
+The user and one friend play together (usually the user hosts, sometimes the friend does). Both install the fork
+from Thunderstore through r2modman instead of the official ValheimRAFT. Never install both: same plugin id
+`zolantris.ValheimRAFT`. The plugin id, assembly versions (5.1.3.0) and piece names are unchanged on purpose,
+so existing ships and config keep working.
+
+The user's config changes and in-game troubleshooting notes are in
+`%APPDATA%\r2modmanPlus-local\Valheim\profiles\Default\BepInEx\config\ValheimRAFT-changes.md`. Read it, and
+update it after changing the config.
+
+## Fixes in this fork (see `thunderstore/ValheimRAFT_MultiplayerFix/CHANGELOG.md`)
+
+- 1.0.0, `VehicleMovementController.cs`:
+  - Ownership handoff used `Player.GetPlayerID()` (profile id) instead of `GetOwner()` (peer id).
+  - A driver who isn't the owner now sends TargetHeight to the owner by RPC.
+  - Only the player at that ship's wheel moves it with Jump/Crouch (`IsLocalPlayerControllingThisVehicle`).
+  - The auto-anchor delay `Invoke` used ms instead of seconds.
+  - `Advize_PlantEasily_Patch` was updated for the `Status` namespace in 2.3.x.
+- 1.0.0 (2nd commit), `CustomTextureGroup.cs`: assets are also found next to the plugin DLL, because the folder is
+  `<Team>-ValheimRAFT_MultiplayerFix`, which isn't in `possibleModFolderNames`.
+- 1.0.1, `SteeringWheelComponent.Interact`: the wheel ignored every 2nd press (a toggle via `m_lastAttachedHumanoid`).
+  It now ignores `hold` calls like vanilla ShipControlls, and an inverted null check is fixed.
+
+## Building
+
+- Built with .NET SDK 9.0.202: `global.json` rollForward was changed to latestMajor.
+- The `libs/` submodule (ValheimModsLibs) is private. Local copies of Jotunn, Advize_PlantEasily, ComfyGizmo and
+  PlanBuild DLLs were put in `libs/` and are not committed.
+- `build/.props` (gitignored) points GamePath, BepInExPath and ManagedDataPath at the local Steam Valheim and the
+  r2modman Default profile.
+- Command, from the repo root (Git Bash):
+  `dotnet build src/ValheimRAFT/ValheimRAFT.csproj -c Release "-p:SolutionDir=$(cygpath -w "$PWD")\\"`
+- Output goes to `build/bin/ValheimRAFT/Release/`: DynamicLocations, ValheimRAFT, ValheimVehicles, ZdoWatcher,
+  Zolantris.Shared (.dll/.pdb). ServerSync.dll is unchanged.
+
+## Packaging a Thunderstore release
+
+- Thunderstore pages can't be edited on the website. Name, description, page text and icon all come from
+  `thunderstore/ValheimRAFT_MultiplayerFix/` (manifest.json, README.md, CHANGELOG.md, icon.png).
+- To release: bump `version_number` and the CHANGELOG, build, then zip. The user uploads the zip by hand.
+- **The zip layout must match the official package**:
+  - At the root: manifest.json, README.md, CHANGELOG.md, icon.png.
+  - Everything else under `plugins/`: the DLLs/PDBs, `Assets/` (Translations, Sails, Patterns, Logos) and `docs/`.
+  - Without `plugins/`, r2modman flattens every folder. 1.0.0 shipped that way, so translations broke and showed raw
+    keys like `valheim_vehicles_anchor_state_anchored`.
+  - Use forward slashes in zip entry names (Python zipfile, not PowerShell Compress-Archive).
+- Staging folder with the full official file set plus the new DLLs: `..\package\ValheimRAFT\`. Leave out its
+  official manifest/icon/README/CHANGELOG when filling `plugins/`.
+- Output: `..\thunderstore-upload\ValheimRAFT_MultiplayerFix-<version>.zip`.
+- New versions can take a while to appear in r2modman (Thunderstore's mod list cache).
+
+## Open issues
+
+- **Ship vanishes for ~0.5 s on the non-host's screen, and they fall through.** Probably the vehicle is being
+  unloaded and reloaded on that client; it happens while flying near land, along with loading stutter. Not
+  diagnosed yet. Next step: get the friend's `BepInEx/LogOutput.log` right after it happens.
+- Not tested in game yet: the 1.0.1 wheel fix, and assets/translations loading with the new zip layout.
+- Ideas: raise `AutoAnchorDelayTimeInSeconds` to ~60, since the delay works now. The user's ship is ~390 pieces,
+  below `ClusterRenderingPieceThreshold` (500).
+
+## Upstream
+
+zolantris actively maintains ValheimRAFT (5.1.3 was released 2026-11-02). If an official update fixes these bugs, the
+user could switch back. Porting new upstream versions means re-applying the fork commits onto the new tag.
