@@ -59,22 +59,90 @@ public class CannonPrefabs : RegisterPrefab<CannonPrefabs>
   // not ready for prod.
   private void RegisterCannonTurretPrefab()
   {
+    // The original two-barrel turret keeps its prefab name so placed turrets still load.
+    RegisterCannonTurretPrefab(PrefabNames.CannonTurretTier1, "Double Auto Cannon",
+      "Two-barrel turret. Fires automatically at hostile creatures near players on the ship (2 cannonballs per shot). Toggle all turrets at the steering wheel with Block + Run. Needs a powder barrel within 5 m and cannonballs in a container on the ship.",
+      false);
+    RegisterCannonTurretPrefab(PrefabNames.CannonTurretSingle, "Auto Cannon",
+      "One-barrel turret. Fires automatically at hostile creatures near players on the ship (1 cannonball per shot). Toggle all turrets at the steering wheel with Block + Run. Needs a powder barrel within 5 m and cannonballs in a container on the ship.",
+      true);
+  }
+
+  /// <summary>Keeps the first barrel (cannon_shooter_part*), moved to the middle of all barrels, and removes the rest.</summary>
+  private static void MakeSingleBarrel(GameObject prefab)
+  {
+    var shooter = prefab.transform.Find("rotational/cannon_shooter");
+    if (shooter == null)
+    {
+      LoggerProvider.LogWarning("Auto Cannon: cannon_shooter not found, keeping all barrels.");
+      return;
+    }
+    var parts = new List<Transform>();
+    for (var i = 0; i < shooter.childCount; i++)
+    {
+      var child = shooter.GetChild(i);
+      if (child.name.StartsWith("cannon_shooter_part")) parts.Add(child);
+    }
+    if (parts.Count < 2) return;
+
+    var center = Vector3.zero;
+    foreach (var part in parts) center += part.localPosition;
+    center /= parts.Count;
+
+    parts[0].localPosition = center;
+    for (var i = 1; i < parts.Count; i++)
+    {
+      Object.DestroyImmediate(parts[i].gameObject);
+    }
+  }
+
+  /// <summary>Renders the prefab's meshes into an icon (Jotunn RenderManager). Returns the fallback on failure.</summary>
+  private static Sprite RenderIconOrFallback(GameObject prefab, Sprite fallback)
+  {
+    try
+    {
+      var request = new RenderManager.RenderRequest(prefab)
+      {
+        Rotation = RenderManager.IsometricRotation,
+        Width = 128,
+        Height = 128
+      };
+      var rendered = RenderManager.Instance.Render(request);
+      if (rendered != null) return rendered;
+      LoggerProvider.LogWarning($"Icon render returned nothing for {prefab.name}, using the turret icon.");
+    }
+    catch (System.Exception e)
+    {
+      LoggerProvider.LogWarning($"Icon render failed for {prefab.name}, using the turret icon: {e.Message}");
+    }
+    return fallback;
+  }
+
+  private void RegisterCannonTurretPrefab(string prefabName, string displayName, string description, bool isSingleBarrel)
+  {
     var asset = LoadValheimVehicleAssets._bundle.LoadAsset<GameObject>("cannon_turret");
     var sprite = LoadValheimVehicleAssets.VehicleSprites.GetSprite("cannon_turret");
 
     var prefab = PrefabManager.Instance.CreateClonedPrefab(
-      PrefabNames.CannonTurretTier1,
+      prefabName,
       asset);
+
+    if (isSingleBarrel)
+    {
+      MakeSingleBarrel(prefab);
+      // Own icon so it can be told apart from the Double Auto Cannon in the hammer menu.
+      sprite = RenderIconOrFallback(prefab, sprite);
+    }
 
     PrefabRegistryHelpers.HoistSnapPointsToPrefab(prefab);
     PrefabRegistryHelpers.AddNetViewWithPersistence(prefab);
-    PrefabRegistryHelpers.PieceDataDictionary.Add(PrefabNames.CannonTurretTier1, new PrefabRegistryHelpers.PieceData
+    PrefabRegistryHelpers.PieceDataDictionary.Add(prefabName, new PrefabRegistryHelpers.PieceData
     {
-      Name = "$valheim_vehicles_cannon_turret_tier1",
-      Description = "$valheim_vehicles_cannon_turret_tier1_desc",
+      Name = displayName,
+      Description = description,
       Icon = sprite
     });
-    PrefabRegistryHelpers.AddPieceForPrefab(PrefabNames.CannonTurretTier1, prefab);
+    PrefabRegistryHelpers.AddPieceForPrefab(prefabName, prefab);
     var wearNTear = PrefabRegistryHelpers.SetWearNTear(prefab, 1);
 
     // main toggle switch.
@@ -633,6 +701,7 @@ public class CannonPrefabs : RegisterPrefab<CannonPrefabs>
   {
     UpdatePieceEnabledState(PrefabNames.CannonFixedTier1, CannonPrefabConfig.EnableCannons.Value);
     UpdatePieceEnabledState(PrefabNames.CannonTurretTier1, CannonPrefabConfig.EnableCannons.Value);
+    UpdatePieceEnabledState(PrefabNames.CannonTurretSingle, CannonPrefabConfig.EnableCannons.Value);
     UpdatePieceEnabledState(PrefabNames.PowderBarrel, CannonPrefabConfig.EnableCannons.Value);
 
     UpdateRecipeEnabledState(PrefabNames.CannonballSolid, CannonPrefabConfig.EnableCannons.Value);

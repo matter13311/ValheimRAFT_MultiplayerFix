@@ -549,19 +549,109 @@ namespace ValheimVehicles.SharedScripts
       var aimPoint = GetFiringTargetCurrentAimPoint();
       if (!aimPoint.HasValue) return false;
 
-      var delta = aimPoint.Value - origin;
+      if (!TryGetBallisticDirection(origin, aimPoint.Value, out var candidate)) return false;
+      if (Vector3.Angle(candidate, cannonShooterAimPoint.forward) > AutoFireMaxCorrectionDegrees) return false;
+
+      direction = candidate;
+      return true;
+    }
+
+    /// <summary>
+    /// World direction a cannonball must leave in to land on aimPoint (gravity and drag included).
+    /// </summary>
+    public bool TryGetBallisticDirection(Vector3 origin, Vector3 aimPoint, out Vector3 direction)
+    {
+      direction = Vector3.zero;
+      var delta = aimPoint - origin;
       var dirXZ = new Vector3(delta.x, 0f, delta.z);
       if (dirXZ.sqrMagnitude < 0.0001f) return false;
       dirXZ.Normalize();
 
-      if (!CalculateBallisticAim(origin, aimPoint.Value, cannonballSpeed + 0.5f, Cannonball.CannonBallDrag, out _, out var angleDegrees)) return false;
+      if (!CalculateBallisticAim(origin, aimPoint, cannonballSpeed + 0.5f, Cannonball.CannonBallDrag, out _, out var angleDegrees)) return false;
 
       // angleDegrees is positive upwards. Rotating around (up x dirXZ) by a negative angle tilts the direction up.
-      var candidate = Quaternion.AngleAxis(-angleDegrees, Vector3.Cross(Vector3.up, dirXZ)) * dirXZ;
-      if (Vector3.Angle(candidate, cannonShooterAimPoint.forward) > AutoFireMaxCorrectionDegrees) return false;
-
-      direction = candidate.normalized;
+      direction = (Quaternion.AngleAxis(-angleDegrees, Vector3.Cross(Vector3.up, dirXZ)) * dirXZ).normalized;
       return true;
+    }
+
+    /// <summary>Turrets only fire when the simulated shot actually reaches the target (not a hill, tree or rock).</summary>
+    public static bool AutoFireRequiresLineOfSight = true;
+
+    /// <summary>Turrets on a ship moving faster than this (m/s) hold fire. 0 = no limit.</summary>
+    public static float AutoFireMaxShipSpeed = 20f;
+
+    private const float LineOfSightCheckInterval = 0.25f;
+    private const float LineOfSightHitTolerance = 3f;
+    private float _nextLineOfSightCheckTime;
+    private bool _hasLineOfSight;
+    private Transform? _lineOfSightTarget;
+    private readonly List<Vector3> _lineOfSightPoints = new();
+
+    /// <summary>
+    /// True if the point is inside this turret's swing range, measured from the turret's resting direction
+    /// (how it was placed). Upstream measured from the barrel's current direction, so a turret could follow a
+    /// target all the way around, ending up aiming behind the ship.
+    /// </summary>
+    public bool IsInTurretCone(Vector3 point)
+    {
+      if (cannonRotationalTransform == null) return true;
+      var basis = cannonRotationalTransform.parent != null ? cannonRotationalTransform.parent : transform;
+      var restForward = basis.forward;
+      restForward.y = 0f;
+      var toPoint = point - cannonRotationalTransform.position;
+      toPoint.y = 0f;
+      if (restForward.sqrMagnitude < 0.0001f || toPoint.sqrMagnitude < 0.01f) return false;
+      return Vector3.Angle(restForward, toPoint) <= FiringRotationMaxY;
+    }
+
+    /// <summary>Target whose shot was blocked (hill, tree). The target picker skips it on this turret until then.</summary>
+    public Transform? RecentlyBlockedTarget;
+    public float RecentlyBlockedUntil;
+    private float _shotBlockedSince = -1f;
+
+    public bool IsShotBlockedFor(float seconds)
+    {
+      return _shotBlockedSince >= 0f && Time.time - _shotBlockedSince >= seconds;
+    }
+
+    private bool HasClearShot(Vector3 origin, Vector3 aimPoint)
+    {
+      var hasShot = HasClearShotInternal(origin, aimPoint);
+      if (hasShot) _shotBlockedSince = -1f;
+      else if (_shotBlockedSince < 0f) _shotBlockedSince = Time.time;
+      return hasShot;
+    }
+
+    private bool HasClearShotInternal(Vector3 origin, Vector3 aimPoint)
+    {
+      if (!AutoFireRequiresLineOfSight) return true;
+      if (_lineOfSightTarget == firingTarget && Time.time < _nextLineOfSightCheckTime) return _hasLineOfSight;
+      if (_lineOfSightTarget != firingTarget) _shotBlockedSince = -1f;
+      _lineOfSightTarget = firingTarget;
+      _nextLineOfSightCheckTime = Time.time + LineOfSightCheckInterval;
+
+      _hasLineOfSight = false;
+      if (!TryGetBallisticDirection(origin, aimPoint, out var direction)) return false;
+      if (!CannonAimPreview.SimulatePath(this, origin, direction * (cannonballSpeed + 0.5f), _lineOfSightPoints, out var impactPoint)) return false;
+
+      // The shot lands where it should: on the led aim point or on the target's body.
+      var tolerance = LineOfSightHitTolerance;
+      _hasLineOfSight = Vector3.Distance(impactPoint, aimPoint) <= tolerance ||
+                        firingTarget != null && Vector3.Distance(impactPoint, firingTarget.position + _leadAimOffset) <= tolerance;
+      return _hasLineOfSight;
+    }
+
+    private bool IsShipTooFastForAutoFire()
+    {
+#if VALHEIM
+      if (AutoFireMaxShipSpeed <= 0f || IsHandHeldCannon) return false;
+      if (!PiecesController) PiecesController = GetComponentInParent<VehiclePiecesController>();
+      if (!PiecesController) return false;
+      var body = PiecesController.MovementController != null ? PiecesController.MovementController.m_body : null;
+      return body != null && body.linearVelocity.magnitude > AutoFireMaxShipSpeed;
+#else
+      return false;
+#endif
     }
 
   #endregion
@@ -1110,7 +1200,9 @@ namespace ValheimVehicles.SharedScripts
       var targetPosition = GetFiringTargetCurrentAimPoint();
       if (!targetPosition.HasValue)
       {
-        // RotateTowardsOrigin();
+        // swing back to the resting direction instead of staying pointed at the last target.
+        ReturnToRest();
+        _shotBlockedSince = -1f;
         _canAutoFire = false;
         return;
       }
@@ -1124,12 +1216,27 @@ namespace ValheimVehicles.SharedScripts
         return;
       }
 
+      // Only turn toward a target this turret can actually hit: inside its swing range, reachable with its barrel
+      // pitch, a shot that isn't blocked by a hill/tree, and a ship slow enough. Otherwise stay at rest
+      // (the target picker moves on to another target after a moment).
+      var muzzle = cannonShooterAimPoint != null ? cannonShooterAimPoint : cannonShooterTransform;
+      if (!canRotateFiringRangeY ||
+          !IsInTurretCone(targetPosition.Value) ||
+          !CanReachWithBarrelPitch(fireOrigin, targetPosition.Value) ||
+          IsShipTooFastForAutoFire() ||
+          !HasClearShot(muzzle.position, targetPosition.Value))
+      {
+        ReturnToRest();
+        _canAutoFire = false;
+        return;
+      }
+
       var desiredYawWorld = QuaternionExtensions.LookRotationSafe(toTarget.normalized, Vector3.up);
       var currentYaw = cannonRotationalTransform.eulerAngles.y;
       var targetYaw = desiredYawWorld.eulerAngles.y;
       var deltaYaw = Mathf.DeltaAngle(currentYaw, targetYaw);
 
-      var isWithinYawRange = Mathf.Abs(deltaYaw) <= maxFiringRotationY;
+      var isWithinYawRange = IsInTurretCone(targetPosition.Value);
 
       if (canRotateFiringRangeY && isWithinYawRange)
       {
@@ -1139,7 +1246,7 @@ namespace ValheimVehicles.SharedScripts
       }
       else
       {
-        // RotateTowardsOrigin();
+        RotateTowardsOrigin();
         _canAutoFire = false;
         return;
       }
@@ -1173,9 +1280,50 @@ namespace ValheimVehicles.SharedScripts
       var alignedPitch = Quaternion.Angle(localRotation, _targetShooterLocalRotation) < AutoFireAlignmentTolerance;
 
       _canAutoFire = isWithinYawRange && hasPitch && alignedYaw && alignedPitch;
+      if (!_canAutoFire) return;
+
+      // The barrel's pitch is clamped, so "aligned with the clamped pitch" could still point into the ground or over
+      // the target. Only fire if the barrel is close to the real ballistic direction (the shot is corrected the rest).
+      if (!TryGetBallisticDirection(muzzle.position, targetPosition.Value, out var idealDirection) ||
+          Vector3.Angle(idealDirection, muzzle.forward) > AutoFireMaxCorrectionDegrees)
+      {
+        _canAutoFire = false;
+        return;
+      }
+
+    }
+
+    /// <summary>The ballistic pitch for this target is within the barrel's pitch limits (give or take the
+    /// small correction applied when firing).</summary>
+    private bool CanReachWithBarrelPitch(Vector3 origin, Vector3 aimPoint)
+    {
+      if (!CalculateBallisticAim(origin, aimPoint, cannonballSpeed, Cannonball.CannonBallDrag, out _, out var angle)) return false;
+      var pitch = -angle;
+      var clamped = Mathf.Clamp(pitch, BarrelPitchMinAngle, BarrelPitchMaxAngle);
+      return Mathf.Abs(clamped - pitch) <= AutoFireMaxCorrectionDegrees;
+    }
+
+    private void ReturnToRest()
+    {
+      RotateTowardsOrigin();
+      if (cannonShooterTransform != null)
+      {
+        cannonShooterTransform.localRotation = Quaternion.Lerp(cannonShooterTransform.localRotation, Quaternion.identity, Time.fixedDeltaTime);
+      }
     }
 
     public bool IsHandHeldCannon => cannonVariant == CannonVariant.HandHeld;
+
+    /// <summary>The turret still has a target and (for creatures) it is alive.</summary>
+    public bool HasLiveTarget()
+    {
+      if (firingTarget == null) return false;
+#if VALHEIM
+      var character = firingTarget.GetComponent<Character>();
+      if (character != null && (character.IsDead() || character.GetHealth() <= 0f)) return false;
+#endif
+      return true;
+    }
 
     public bool CanFire(bool isManualFiring, int remainingAmmo)
     {
@@ -1194,6 +1342,11 @@ namespace ValheimVehicles.SharedScripts
     public bool Fire(CannonFireData data, int remainingAmmo, bool isManualFiring, bool isHost = true)
     {
       if (!CanFire(isManualFiring, data.allocatedAmmo))
+      {
+        return false;
+      }
+      // Turret volleys are staggered, so the target can die between the fire decision and this barrel's turn.
+      if (cannonFiringMode == CannonFiringMode.Auto && !IsHandHeldCannon && !HasLiveTarget())
       {
         return false;
       }
@@ -1220,12 +1373,6 @@ namespace ValheimVehicles.SharedScripts
 
       // use a single audio clip for now. Using multiple is not worth it for perf.
       PlayFireClip();
-
-      // Brief trail of the shot for auto cannons, instead of always-on targeting lines.
-      if (cannonFiringMode == CannonFiringMode.Auto && !IsHandHeldCannon)
-      {
-        CannonShotTracer.Show(this, _lastShotOrigin, _lastShotVelocity);
-      }
 
       OnFired?.Invoke();
 
@@ -1320,6 +1467,9 @@ namespace ValheimVehicles.SharedScripts
       var barrelIndex = barrelCount - 1;
       _lastShotOrigin = barrel.projectileLoader.position;
       _lastShotVelocity = arcedForward.normalized * localSpeed;
+      // Auto cannon shots get a short trail that follows the real cannonball (drawn as it flies, not ahead of it).
+      loadedCannonball.ShowTrail = cannonFiringMode == CannonFiringMode.Auto && !IsHandHeldCannon && CannonShotTracer.IsEnabled;
+      loadedCannonball.LaunchAnchor = barrel.projectileLoader;
       loadedCannonball.Fire(
         data, this, _lastShotVelocity, barrelIndex);
 

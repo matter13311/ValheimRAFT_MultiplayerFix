@@ -15,6 +15,8 @@ public class CannonPrefabConfig : BepInExBaseConfig<CannonPrefabConfig>
   public static ConfigEntry<bool> Cannon_HasFireAudio = null!;
   public static ConfigEntry<bool> Cannon_ShowAimPreview = null!;
   public static ConfigEntry<bool> Cannon_ShowAutoFireTracer = null!;
+  public static ConfigEntry<bool> Cannon_AutoFireRequiresLineOfSight = null!;
+  public static ConfigEntry<float> Cannon_AutoFireMaxShipSpeed = null!;
   public static ConfigEntry<float> Cannon_ReloadTime = null!;
   public static ConfigEntry<float> CannonHandHeld_ReloadTime = null!;
   public static ConfigEntry<float> CannonHandHeld_ReloadStamina = null!;
@@ -127,6 +129,8 @@ public class CannonPrefabConfig : BepInExBaseConfig<CannonPrefabConfig>
     Cannon_HasFireAudio = config.BindUnique(VehicleCannonsSection, "Cannon_HasFireAudio", true, ConfigHelpers.CreateConfigDescription("Allows toggling the cannon fire audio", false, false));
     Cannon_ShowAimPreview = config.BindUnique(VehicleCannonsSection, "Cannon_ShowAimPreview", true, ConfigHelpers.CreateConfigDescription("Shows the predicted path and landing spot of the selected manual cannon group while holding Block at a steering wheel or cannon control center. Only the player aiming sees it.", false, false));
     Cannon_ShowAutoFireTracer = config.BindUnique(VehicleCannonsSection, "Cannon_ShowAutoFireTracer", true, ConfigHelpers.CreateConfigDescription("Shows a faint, short trail of each shot fired by auto cannons (turrets).", false, false));
+    Cannon_AutoFireRequiresLineOfSight = config.BindUnique(VehicleCannonsSection, "Cannon_AutoFireRequiresLineOfSight", true, ConfigHelpers.CreateConfigDescription("Turrets only fire when the predicted shot reaches the target, so they don't shoot into hills, trees or rocks in the way.", true, false));
+    Cannon_AutoFireMaxShipSpeed = config.BindUnique(VehicleCannonsSection, "Cannon_AutoFireMaxShipSpeed", 20f, ConfigHelpers.CreateConfigDescription("Turrets on a ship moving faster than this (m/s) hold fire, to save ammo. 0 = no limit.", true, false, new AcceptableValueRange<float>(0f, 200f)));
     Cannon_HasReloadAudio = config.BindUnique(VehicleCannonsSection, "UNSTABLE_Cannon_HasReloadAudio", false, ConfigHelpers.CreateConfigDescription("Allows toggling the reload audio. Unstable b/c it does not sound great when many of these are fired together.", false, false));
 
     Cannon_FireVelocity = config.BindUnique(VehicleCannonsSection, "Cannon_FireVelocity", 90f, ConfigHelpers.CreateConfigDescription("Allows setting cannon firing velocity", true, false, new AcceptableValueRange<float>(90f, 300f)));
@@ -174,6 +178,10 @@ public class CannonPrefabConfig : BepInExBaseConfig<CannonPrefabConfig>
     CannonController.CannonReloadAudioVolume = Cannon_ReloadAudioVolume.Value;
     CannonAimPreview.IsEnabled = Cannon_ShowAimPreview.Value;
     CannonShotTracer.IsEnabled = Cannon_ShowAutoFireTracer.Value;
+    CannonController.AutoFireRequiresLineOfSight = Cannon_AutoFireRequiresLineOfSight.Value;
+    Cannon_AutoFireRequiresLineOfSight.SettingChanged += (sender, args) => CannonController.AutoFireRequiresLineOfSight = Cannon_AutoFireRequiresLineOfSight.Value;
+    CannonController.AutoFireMaxShipSpeed = Cannon_AutoFireMaxShipSpeed.Value;
+    Cannon_AutoFireMaxShipSpeed.SettingChanged += (sender, args) => CannonController.AutoFireMaxShipSpeed = Cannon_AutoFireMaxShipSpeed.Value;
     Cannon_ShowAutoFireTracer.SettingChanged += (sender, args) => CannonShotTracer.IsEnabled = Cannon_ShowAutoFireTracer.Value;
     Cannon_ShowAimPreview.SettingChanged += (sender, args) => CannonAimPreview.IsEnabled = Cannon_ShowAimPreview.Value;
 

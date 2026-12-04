@@ -163,6 +163,17 @@ public class SteeringWheelComponent : MonoBehaviour, IAnimatorHandler, Hoverable
       interactMessage += $"\n{anchorStatusTitle}: [{ModTranslations.WithBoldText(anchoredStateTranslation, "yellow")}]";
     }
 
+    // Turret on/off state and key (TargetController.Request_ToggleTurrets).
+    var targetController = Controls?.PiecesController != null ? Controls.PiecesController.targetController : null;
+    if (targetController != null && targetController.autoTargetCannonControllers.Count > 0)
+    {
+      var turretsOn = targetController.AreTurretsEnabled();
+      var turretState = ModTranslations.WithBoldText(turretsOn ? "ON" : "OFF", turretsOn ? "green" : "red");
+      var blockKey = Localization.instance.Localize(ZInput.instance.GetBoundKeyString("Block"));
+      var runKey = Localization.instance.Localize(ZInput.instance.GetBoundKeyString("Run"));
+      interactMessage += $"\nTurrets ({targetController.autoTargetCannonControllers.Count}): [{turretState}]  [<color=yellow><b>{blockKey}</b></color>] + [<color=yellow><b>{runKey}</b></color>] to toggle";
+    }
+
     if (isFlightCapable || isBallastCapable)
     {
       interactMessage += "\n--------";

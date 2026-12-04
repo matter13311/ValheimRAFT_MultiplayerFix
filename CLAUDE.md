@@ -60,6 +60,51 @@ update it after changing the config.
   creatures onboard it (via `VehicleOnboardController.GetCharacterVehicleMovementController`). Upstream splash hit
   everything in radius. Handheld cannons unchanged.
 
+- 1.1.2 (released 2026-12-04, tested in game by the user, solo): in 1.1.1 testing no cannon did damage while the user
+  was a client in the friend's world. Upstream set `CannonFireData.canApplyDamage` from the firer's ZDO ownership
+  of the ship/cannon, so the firer often applied no damage. Now the peer that sends the fire RPC applies damage and
+  all others only show the shot (`TargetController.ApplySenderDamageAuthority`, same in
+  `CannonHandHeldController.RPC_FireHandHeldCannon`). Debug log line: `Cannon volley: sender=... local=...`.
+  Also noted, not fixed (upstream): cannonball prefabs have a ZNetView but aren't in ZNetScene, so peers spam
+  `Missing prefab hash: 361088428` and `ZNetScene.OnZDODestroyed` NREs. `StartManualGroupFiring` never stores
+  its CoroutineHandle, so its IsRunning guard does nothing.
+- Later in that session damage worked again on 1.1.1 (ownership had probably moved to the user), so the cause
+  isn't proven; the sender-authority fix stays.
+- Also in 1.1.2:
+  - Turret on/off: hold Block at the wheel/control center and tap Run (Shift). Stored in the vehicle ZDO
+    (`ValheimVehicles_TurretsEnabled`, default on), written by the ZDO owner via `ToggleTurrets_RPC`.
+  - The instant full-path tracer is gone; auto shots get a `TrailRenderer` on the cannonball itself (0.3 s).
+  - Turrets only fire if the barrel is within 5 deg of the true ballistic direction (the pitch clamp made
+    "aligned" barrels shoot into the ground), if a simulated shot reaches the target within 3 m
+    (`Cannon_AutoFireRequiresLineOfSight`, checked every 0.25 s) and if the ship is slower than
+    `Cannon_AutoFireMaxShipSpeed` (20 m/s). The ball is moved to the muzzle right before launch (moving ship).
+  - Turret toggle first clashed with the anchor (Run = anchor at the wheel): `OnAnchorKeyPress` now ignores Run
+    while Block is held.
+  - Targeting: the yaw limit was measured from the barrel's current yaw, so turrets followed one target around
+    to behind the ship. Now `IsInTurretCone` measures from the rest direction (parent forward); turrets drop
+    targets outside it, targets blocked for 1 s (skipped 2 s), and switch when a free target is < 60% as far.
+    Turrets swing back to rest with no target.
+  - Turrets only turn toward a target they can hit (cone, barrel pitch range, line of sight, ship speed are
+    checked before rotating in `AdjustFiringAngle`); otherwise they return to rest (`ReturnToRest`).
+  - The `run` argument of ApplyControlls is false at the wheel, so the toggle never fired; it now also reads
+    `ZInput.GetButton("Run"/"JoyRun")` and logs `Turret toggle requested`. Hover key names go through
+    `Localization.instance.Localize` (raw showed `$button_mouse1`).
+  - New one-barrel `ValheimVehicles_Cannon_Turret_Tier1_Single` "Auto Cannon" (clone of the turret with extra
+    `cannon_shooter_part*` removed, `CannonPrefabs.MakeSingleBarrel`). The old turret keeps its prefab name and is
+    shown as "Double Auto Cannon" (plain-English names/descriptions in code, not the translation JSON). Ammo is
+    one cannonball per barrel per shot. Recipes: Double = Bronze 16, Chain 4, Iron 10, MechanicalSpring 4;
+    single = Bronze 8, Chain 2, Iron 4, MechanicalSpring 2. `PrefabRecipeConfig` rewrites the old turret default
+    (`Bronze,4,true|Chain,1,true|Iron,2,true`) in existing configs; customized recipes are left alone.
+    Auto Cannon icon is rendered at load from the one-barrel prefab (`RenderIconOrFallback`, Jotunn
+    RenderManager); falls back to the turret sprite and logs a warning if rendering fails.
+  - Toggle message is TopLeft (Center at the wheel got overwritten); the wheel hover text shows
+    `Turrets (n): [ON/OFF] [Block] + [Run] to toggle` (hard-coded English, not in the translation JSON).
+  - `CannonController.Fire` skips turret shots once the target is gone or dead (staggered volleys kept
+    firing at the corpse).
+  - Flight: holding Jump raised TargetHeight ~10 m/s while the ship climbs at most 6 m/s, so Crouch took seconds
+    to take effect. `ClampFlightTargetHeightLead` keeps TargetHeight within 6 m of the ship and starts a reversal
+    from the ship's height (`VehicleMovementController.Ascend/Descend`, flying only).
+
 ## Building
 
 - Built with .NET SDK 9.0.202: `global.json` rollForward was changed to latestMajor.

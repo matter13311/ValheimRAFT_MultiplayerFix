@@ -217,6 +217,8 @@ public class CannonHandHeldController : CannonController, Hoverable
   {
     package.SetPos(0);
     var cannonFireData = CannonFireData.ReadFromPackage(package);
+    // Only the player who fired applies damage (see TargetController.ApplySenderDamageAuthority).
+    cannonFireData.canApplyDamage = senderId == 0L || senderId == ZDOMan.GetSessionID();
     var cannonControllerZDOID = cannonFireData.cannonControllerZDOID;
 
     var cannonHandHeldInstance = ZNetScene.instance.FindInstance(cannonControllerZDOID);

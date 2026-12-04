@@ -36,6 +36,25 @@ namespace ValheimVehicles.SharedScripts
       public bool active;
     }
 
+    private static Material? _trailMaterial;
+
+    /// <summary>Shared material for the cannonball trails (CannonBall.ShowTrail).</summary>
+    public static Material? GetTrailMaterial()
+    {
+      if (_trailMaterial != null) return _trailMaterial;
+      var baseMaterial = RuntimeDebugLineDrawer.DebugRayMaterial;
+      if (baseMaterial == null)
+      {
+        var shader = Shader.Find("Sprites/Default");
+        if (shader != null) baseMaterial = new Material(shader);
+      }
+      if (baseMaterial == null) return null;
+      var tint = TracerColor;
+      tint.a = 0.6f;
+      _trailMaterial = new Material(baseMaterial) { color = tint, renderQueue = 3000 };
+      return _trailMaterial;
+    }
+
     private readonly List<Tracer> _tracers = new();
     private readonly List<Vector3> _points = new();
     private Material? _material;

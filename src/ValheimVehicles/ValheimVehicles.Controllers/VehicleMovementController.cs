@@ -1324,8 +1324,26 @@
         if (!FloatCollider) return;
 
         var maxVerticalOffset = GetMaxVerticalOffset();
+        ClampFlightTargetHeightLead(false);
         UpdateTargetHeight(TargetHeight - maxVerticalOffset);
       }
+    }
+
+    /// <summary>
+    /// Holding Jump raises TargetHeight faster than the ship can climb (6 m/s cap in
+    /// Flying_UpdateShipBalancingForce), so after a few seconds it was far above the ship and Crouch had to bring it
+    /// all the way back before the ship turned around. Keep it near the ship, and start from the ship's height when
+    /// reversing.
+    /// </summary>
+    private const float MaxFlightTargetHeightLead = 6f;
+
+    private void ClampFlightTargetHeightLead(bool isAscending)
+    {
+      if (!IsFlying() || ShipDirection == null) return;
+      var currentY = ShipDirection.position.y;
+      var clamped = Mathf.Clamp(TargetHeight, currentY - MaxFlightTargetHeightLead, currentY + MaxFlightTargetHeightLead);
+      clamped = isAscending ? Mathf.Max(clamped, currentY) : Mathf.Min(clamped, currentY);
+      TargetHeight = clamped;
     }
 
     public void Ascend()
@@ -1341,6 +1359,7 @@
         if (!FloatCollider) return;
 
         var maxVerticalOffset = GetMaxVerticalOffset();
+        ClampFlightTargetHeightLead(true);
 
         UpdateTargetHeight(TargetHeight + maxVerticalOffset);
       }
@@ -4453,6 +4472,12 @@
     private void OnAnchorKeyPress()
     {
       if (!CanAnchor) return;
+      // Block + Run at the wheel toggles the turrets (TargetController.HandleManualCannonControls), not the anchor.
+      if (ZInput.GetButton("Block") || ZInput.GetButton("JoyBlock"))
+      {
+        _isHoldingAnchor = false;
+        return;
+      }
       if (GetAnchorKeyUp())
       {
         _isHoldingAnchor = false;

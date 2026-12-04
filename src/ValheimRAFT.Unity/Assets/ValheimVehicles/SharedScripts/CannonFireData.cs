@@ -122,7 +122,9 @@ namespace ValheimVehicles.SharedScripts.Structs
 
 #if VALHEIM
       var zdoid = cannonController.m_nview.GetZDO().m_uid;
-      var canApplyDamage = cannonController.m_nview.IsOwner();
+      // The peer creating the fire data is the one firing, so it applies the damage. Receivers set this
+      // from the RPC sender (TargetController.ApplySenderDamageAuthority), not from ZDO ownership.
+      var canApplyDamage = true;
 #else
       var canApplyDamage = true;
 #endif

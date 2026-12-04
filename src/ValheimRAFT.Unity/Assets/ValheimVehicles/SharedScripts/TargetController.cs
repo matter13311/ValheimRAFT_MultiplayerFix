@@ -333,7 +333,7 @@ namespace ValheimVehicles.SharedScripts
       if (autoFire && autoTargetCannonControllers.Count > 0 && Time.time >= _nextAutoFireRequestTime)
       {
         var nv = GetNetView(true);
-        if (nv != null && nv.IsValid() && nv.IsOwner())
+        if (nv != null && nv.IsValid() && nv.IsOwner() && AreTurretsEnabled())
         {
           Request_AutoFireCannons();
         }
@@ -618,6 +618,61 @@ namespace ValheimVehicles.SharedScripts
       FireCannonGroup_RPC = RPCManager.RegisterRPC(nameof(RPC_FireAllCannonsInGroup), RPC_FireAllCannonsInGroup);
       AutoFireCannonGroup_RPC = RPCManager.RegisterRPC(nameof(RPC_AutoFireAllCannons), RPC_AutoFireAllCannons);
       SyncCannonGroup_RPC = RPCManager.RegisterRPC(nameof(RPC_SyncCannonGroup), RPC_SyncCannonGroup);
+      ToggleTurrets_RPC = RPCManager.RegisterRPC(nameof(RPC_SetTurretsEnabled), RPC_SetTurretsEnabled);
+    }
+
+    public static RPCEntity ToggleTurrets_RPC = null!;
+
+    /// <summary>ZDO key on the vehicle (or land control center) netview. Missing = on.</summary>
+    public const string TurretsEnabledZdoKey = "ValheimVehicles_TurretsEnabled";
+
+    public bool AreTurretsEnabled()
+    {
+      var nv = GetNetView(true);
+      if (nv == null || !nv.IsValid()) return true;
+      return nv.GetZDO().GetBool(TurretsEnabledZdoKey, true);
+    }
+
+    /// <summary>
+    /// Toggles every auto cannon (turret) on this ship. The ZDO owner stores the value, so it is the same for
+    /// everyone and survives restarts.
+    /// </summary>
+    public void Request_ToggleTurrets()
+    {
+      var nv = GetNetView();
+      if (nv == null || !nv.IsValid()) return;
+      var enabled = !AreTurretsEnabled();
+      if (nv.IsOwner())
+      {
+        nv.GetZDO().Set(TurretsEnabledZdoKey, enabled);
+      }
+
+      var pkg = new ZPackage();
+      pkg.Write(nv.GetZDO().m_uid);
+      pkg.Write(enabled);
+      ToggleTurrets_RPC.Send(pkg);
+
+      // TopLeft: center messages at the wheel get replaced right away by the ship's own messages.
+      if (MessageHud.instance != null)
+      {
+        var count = autoTargetCannonControllers.Count;
+        MessageHud.instance.ShowMessage(MessageHud.MessageType.TopLeft,
+          enabled ? $"Turrets ON ({count})" : $"Turrets OFF ({count})");
+      }
+    }
+
+    public static IEnumerator RPC_SetTurretsEnabled(long senderId, ZPackage pkg)
+    {
+      pkg.SetPos(0);
+      var zdoid = pkg.ReadZDOID();
+      var enabled = pkg.ReadBool();
+      var zdo = ZDOMan.instance?.GetZDO(zdoid);
+      // only the owner writes, so the value is not overwritten by a stale copy.
+      if (zdo != null && zdo.IsOwner())
+      {
+        zdo.Set(TurretsEnabledZdoKey, enabled);
+      }
+      yield break;
     }
 
 
@@ -699,6 +754,7 @@ namespace ValheimVehicles.SharedScripts
 
       // allocate/read the rest of the package after finding object.
       var cannonFireDataList = CannonFireData.ReadListFromPackage(package);
+      ApplySenderDamageAuthority(senderId, cannonFireDataList);
 
       // Vehicles keep their TargetController on the pieces controller, which is not a child of the vehicle's netview object.
       var targetController = GetTargetControllerFromNetViewRoot(targetControllerObj);
@@ -710,6 +766,23 @@ namespace ValheimVehicles.SharedScripts
 
       // for updates the group tilt from the host that requested to sync it to a client.
       targetController.StartAutoFiring(cannonFireDataList);
+    }
+
+    /// <summary>
+    /// Only the player who fired applies damage; every other peer just shows the shot.
+    /// Upstream used the firer's ZDO ownership of the ship, which a player who joined someone else's world often
+    /// doesn't have, so nobody applied damage. senderId is 0 for the direct local call (RPCEntity.Send).
+    /// </summary>
+    public static void ApplySenderDamageAuthority(long senderId, List<CannonFireData> fireDataList)
+    {
+      var isLocalSender = senderId == 0L || senderId == ZDOMan.GetSessionID();
+      for (var i = 0; i < fireDataList.Count; i++)
+      {
+        var data = fireDataList[i];
+        data.canApplyDamage = isLocalSender;
+        fireDataList[i] = data;
+      }
+      LoggerProvider.LogDebugDebounced($"Cannon volley: sender={senderId} local={isLocalSender} shots={fireDataList.Count}", 2f);
     }
 
     public static TargetController? GetTargetControllerFromNetViewRoot(GameObject obj)
@@ -780,6 +853,7 @@ namespace ValheimVehicles.SharedScripts
       var cannonGroupId = (CannonDirectionGroup)pkg.ReadInt();
       var cannonTilt = pkg.ReadSingle();
       var firingDataList = CannonFireData.ReadListFromPackage(pkg);
+      ApplySenderDamageAuthority(senderId, firingDataList);
 
       var targetController = GetTargetControllerFromNetViewRoot(targetControllerObj);
       if (targetController == null)
@@ -939,12 +1013,23 @@ namespace ValheimVehicles.SharedScripts
 
         var hasCounts = assignedCounts.TryGetValue(assigned, out var count);
         var canHitTarget = cannon.CanHitTargetCollider(assigned, out var aimPoint);
-        var isNearTarget = Vector3.Distance(cannon.cannonShooterAimPoint.position, aimPoint) <= cannon.maxFiringRange;
+        var currentDist = Vector3.Distance(cannon.cannonShooterAimPoint.position, aimPoint);
+        var isNearTarget = currentDist <= cannon.maxFiringRange;
+        // Let go of targets the turret can't swing to (e.g. after flying past them) and of targets that have been
+        // behind a hill/tree for a second.
+        var isInCone = canHitTarget && cannon.IsInTurretCone(aimPoint);
+        var isBlocked = cannon.IsShotBlockedFor(1f);
+        if (isBlocked)
+        {
+          cannon.RecentlyBlockedTarget = assigned;
+          cannon.RecentlyBlockedUntil = Time.time + 2f;
+        }
 
         if (
           hasCounts &&
           count < maxCannonsPerTarget &&
-          canHitTarget && isNearTarget)
+          canHitTarget && isNearTarget && isInCone && !isBlocked &&
+          !HasMuchCloserTarget(cannon, targets, assignedCounts, maxCannonsPerTarget, assigned, currentDist))
         {
           cannon.currentAimPoint = aimPoint;
           assignedCounts[assigned]++;
@@ -964,7 +1049,9 @@ namespace ValheimVehicles.SharedScripts
         foreach (var t in targets)
         {
           if (assignedCounts[t] >= maxCannonsPerTarget) continue;
+          if (t == cannon.RecentlyBlockedTarget && Time.time < cannon.RecentlyBlockedUntil) continue;
           if (!cannon.CanHitTargetCollider(t, out var aimPoint)) continue;
+          if (!cannon.IsInTurretCone(aimPoint)) continue;
 
           var dist = Vector3.Distance(cannon.cannonShooterAimPoint.position, aimPoint);
           if (dist < bestDist)
@@ -982,6 +1069,22 @@ namespace ValheimVehicles.SharedScripts
           assignedCounts[bestTarget]++;
         }
       }
+    }
+
+    /// <summary>True if another free target in this turret's swing range is much closer than its current one.</summary>
+    private static bool HasMuchCloserTarget(CannonController cannon, List<Transform> targets, Dictionary<Transform, int> assignedCounts, int maxCannonsPerTarget, Transform current, float currentDist)
+    {
+      foreach (var t in targets)
+      {
+        if (t == current || t == null) continue;
+        if (assignedCounts.TryGetValue(t, out var count) && count >= maxCannonsPerTarget) continue;
+        if (t == cannon.RecentlyBlockedTarget && Time.time < cannon.RecentlyBlockedUntil) continue;
+        var dist = Vector3.Distance(cannon.cannonShooterAimPoint.position, t.position);
+        if (dist >= currentDist * 0.6f) continue;
+        if (!cannon.CanHitTargetCollider(t, out var aimPoint)) continue;
+        if (cannon.IsInTurretCone(aimPoint)) return true;
+      }
+      return false;
     }
 
     private IEnumerator UpdateCannonTargetsRoutine()
@@ -1048,6 +1151,7 @@ namespace ValheimVehicles.SharedScripts
     private static readonly Vector3 Backward = -Vector3.forward;
     private Vector3 _lastMoveDir = Vector3.zero;
     private bool _lastBlock;
+    private bool _lastRun;
     private float _lastStartBlockTime;
     public static void UpdateCannonTiltSpeedLerp()
     {
@@ -1118,8 +1222,23 @@ namespace ValheimVehicles.SharedScripts
       if (!block)
       {
         _lastBlock = block;
+        _lastRun = run;
         return false;
       }
+
+#if VALHEIM
+      // Hold Block + tap Run: turn this ship's turrets on/off. Cancels the tap-to-fire of this Block press.
+      // The `run` argument from the game is not set while attached to the wheel, so read the key directly
+      // (same buttons the anchor uses, see VehicleMovementController.GetAnchorKeyDown).
+      var isRunHeld = run || ZInput.GetButton("Run") || ZInput.GetButton("JoyRun");
+      if (isRunHeld && !_lastRun)
+      {
+        LoggerProvider.LogInfo("Turret toggle requested (Block + Run).");
+        Request_ToggleTurrets();
+        _lastStartBlockTime = -1;
+      }
+      _lastRun = isRunHeld;
+#endif
 
       if (moveDir == Vector3.forward)
       {

@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.1.2
+
+Turret and flight fixes, plus a cheaper one-barrel turret. **Everyone on the server needs 1.1.2.**
+
+- New: **Auto Cannon**, a one-barrel turret that uses 1 cannonball per shot, with its own icon.
+  Recipe: 8 Bronze, 2 Chain, 4 Iron, 2 Mechanical Spring.
+- The two-barrel turret is now called **Double Auto Cannon** (2 cannonballs per shot) and costs 16 Bronze,
+  4 Chain, 10 Iron, 4 Mechanical Spring. Configs that still have the old price (4 Bronze, 1 Chain, 2 Iron) are
+  updated automatically; custom recipes are kept. Placed turrets are unchanged.
+- New: turn a ship's turrets on/off at the steering wheel: hold Block and tap Run (Shift). The wheel's hover text
+  shows the current state and keys. Holding Block stops Run from toggling the anchor.
+- Fix cannon damage depending on who owns the ship. The player who fires now deals the damage; other players
+  only see the shot (this also stops a hit counting once per player).
+- Turrets only turn toward targets they can actually hit: inside their swing range (measured from the direction
+  they were placed), within their barrel tilt, not behind a hill or tree, and while the ship is slower than
+  `Cannon_AutoFireMaxShipSpeed` (default 20 m/s, 0 = no limit). `Cannon_AutoFireRequiresLineOfSight`
+  turns off the hill/tree check.
+- Turrets let go of targets they can't reach, switch to a much closer enemy, and swing back when idle.
+  Previously a turret could follow one target all the way around and aim behind the ship.
+- Fix turrets shooting into the ground when a target needed more tilt than the barrel allows.
+- Fix turrets firing more shots at a creature that just died.
+- The turret shot trail now follows the cannonball instead of drawing the whole path at once.
+- Fix cannonballs from a fast-moving ship starting a few meters behind the barrel.
+- Fix the ship continuing to climb for several seconds after switching from Jump (ascend) to Crouch (descend)
+  while flying.
+
 ## 1.1.1
 
 Cannon (turret) improvements.

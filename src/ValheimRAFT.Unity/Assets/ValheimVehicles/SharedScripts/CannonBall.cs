@@ -112,6 +112,46 @@ namespace ValheimVehicles.SharedScripts
     private GameObject meshGameObject;
     public List<Collider> Colliders => TryGetColliders();
     [SerializeField] public bool CanApplyDamage = true;
+
+    /// <summary>Set by the cannon before Fire: draw a short trail behind this shot (auto cannons).</summary>
+    public bool ShowTrail;
+    /// <summary>Set by the cannon before Fire: the barrel muzzle. The ball is moved there right before launch,
+    /// because a moving ship travels a few meters during the frames between Fire and launch.</summary>
+    public Transform? LaunchAnchor;
+    private TrailRenderer? _trail;
+
+    private void SetTrailActive(bool active)
+    {
+      if (!active)
+      {
+        if (_trail != null)
+        {
+          _trail.emitting = false;
+          _trail.Clear();
+        }
+        return;
+      }
+      if (_trail == null)
+      {
+        _trail = gameObject.AddComponent<TrailRenderer>();
+        _trail.time = 0.3f;
+        _trail.startWidth = 0.18f;
+        _trail.endWidth = 0.02f;
+        _trail.minVertexDistance = 0.5f;
+        _trail.numCapVertices = 2;
+        _trail.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        _trail.receiveShadows = false;
+        var material = CannonShotTracer.GetTrailMaterial();
+        if (material != null) _trail.sharedMaterial = material;
+        var start = CannonShotTracer.TracerColor;
+        var end = start;
+        end.a = 0f;
+        _trail.startColor = start;
+        _trail.endColor = end;
+      }
+      _trail.Clear();
+      _trail.emitting = true;
+    }
 #if VALHEIM
     public VehicleZSyncTransform m_customZSyncTransform;
     public ZNetView m_nview;
@@ -843,9 +883,16 @@ namespace ValheimVehicles.SharedScripts
 
       yield return null;
 
+      if (LaunchAnchor != null)
+      {
+        transform.position = LaunchAnchor.position;
+        m_body.position = LaunchAnchor.position;
+      }
+
       _canHit = true;
       IsInFlight = true;
 
+      SetTrailActive(ShowTrail);
 
       m_body.AddForce(velocity, ForceMode.VelocityChange);
       _lastVelocity = velocity; // For custom gravity
@@ -930,6 +977,7 @@ namespace ValheimVehicles.SharedScripts
 
       _canHit = false;
       _fireOrigin = null;
+      SetTrailActive(false);
 
       _hasExploded = false;
       _canUseEffect = true;

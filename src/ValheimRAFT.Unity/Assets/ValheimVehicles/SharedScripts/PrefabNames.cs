@@ -303,6 +303,9 @@
         $"{ValheimVehiclesPrefix}_Cannon_Fixed_Tier1";
       public static readonly string CannonTurretTier1 =
         $"{ValheimVehiclesPrefix}_Cannon_Turret_Tier1";
+      // One-barrel turret (fork). Starts with CannonTurretTier1 so every turret check also matches it.
+      public static readonly string CannonTurretSingle =
+        $"{ValheimVehiclesPrefix}_Cannon_Turret_Tier1_Single";
 
       public static readonly string CannonballSolid =
         $"{ValheimVehiclesPrefix}_Cannonball_Solid";

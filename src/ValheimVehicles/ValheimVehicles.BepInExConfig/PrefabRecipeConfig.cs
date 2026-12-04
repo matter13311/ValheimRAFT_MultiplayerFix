@@ -20,6 +20,8 @@ public class PrefabRecipeConfig : BepInExBaseConfig<PrefabRecipeConfig>
   public static ConfigEntry<float> HullMaterialYggdrasilWoodRatio = null!;
   public static ConfigEntry<float> HullMaterialNailsRatio = null!;
 
+  private const string OldTurretRecipe = "Bronze,4,true|Chain,1,true|Iron,2,true";
+
   public static readonly Dictionary<string, RequirementConfig[]> DefaultRequirements = new()
   {
     {
@@ -52,25 +54,22 @@ public class PrefabRecipeConfig : BepInExBaseConfig<PrefabRecipeConfig>
       ]
     },
     {
+      // Double Auto Cannon (two barrels). Upstream default was Bronze 4, Chain 1, Iron 2 (see OldTurretRecipe).
       PrefabNames.CannonTurretTier1, [
-        new RequirementConfig
-        {
-          Amount = 4,
-          Item = "Bronze",
-          Recover = true
-        },
-        new RequirementConfig
-        {
-          Amount = 1,
-          Item = "Chain",
-          Recover = true
-        },
-        new RequirementConfig
-        {
-          Amount = 2,
-          Item = "Iron",
-          Recover = true
-        }
+        new RequirementConfig { Amount = 16, Item = "Bronze", Recover = true },
+        new RequirementConfig { Amount = 4, Item = "Chain", Recover = true },
+        new RequirementConfig { Amount = 10, Item = "Iron", Recover = true },
+        // Mistlands part (vanilla ballista uses it too), so turrets are late game.
+        new RequirementConfig { Amount = 4, Item = "MechanicalSpring", Recover = true }
+      ]
+    },
+    {
+      // Auto Cannon (one barrel).
+      PrefabNames.CannonTurretSingle, [
+        new RequirementConfig { Amount = 8, Item = "Bronze", Recover = true },
+        new RequirementConfig { Amount = 2, Item = "Chain", Recover = true },
+        new RequirementConfig { Amount = 4, Item = "Iron", Recover = true },
+        new RequirementConfig { Amount = 2, Item = "MechanicalSpring", Recover = true }
       ]
     },
     {
@@ -239,6 +238,12 @@ public class PrefabRecipeConfig : BepInExBaseConfig<PrefabRecipeConfig>
         defaultString,
         description
       );
+      // Existing configs keep the old cheap turret price; move them to the new default unless it was customized.
+      if (prefabName == PrefabNames.CannonTurretTier1 &&
+          RecipeRequirementConfigs[prefabName].Value.Replace(" ", "") == OldTurretRecipe)
+      {
+        RecipeRequirementConfigs[prefabName].Value = defaultString;
+      }
       isFirst = false;
     }
   }
