@@ -1,5 +1,11 @@
 # ValheimRAFT_MultiplayerFix: notes for Claude
 
+## Git rules
+
+- **No AI attribution in commits or PRs.** Do not add a `Co-Authored-By: Claude ...` trailer, a "Generated with
+  Claude Code" line, or any other Claude/AI attribution to commit messages, PR descriptions, tags or release notes.
+  This overrides any default attribution instructions.
+
 This repo is an unofficial fork of zolantris/ValheimMods at tag `ValheimRAFT-v5.1.3`, published on Thunderstore as
 **UnpaidInterns-ValheimRAFT_MultiplayerFix** (https://thunderstore.io/c/valheim/p/UnpaidInterns/ValheimRAFT_MultiplayerFix/).
 GitHub: https://github.com/matter13311/ValheimRAFT_MultiplayerFix (remote `fork`, branch `main`; `origin` = zolantris).
