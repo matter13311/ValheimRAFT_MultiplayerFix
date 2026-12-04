@@ -46,6 +46,15 @@ update it after changing the config.
   - New `CannonAimPreview` (SharedScripts): local arc + landing ring for the selected manual group while holding
     Block at the wheel/control center.
 
+- 1.1.1, turret feedback from 1.1.0 (not tested in game yet):
+  - Targeting debug lines were on by default and very noisy: config key renamed `HasDebugCannonTargets` ->
+    `DEBUG_ShowCannonTargetingLines` (default false). New `CannonShotTracer` + `Cannon_ShowAutoFireTracer`: faint
+    0.6 s trail of each turret shot.
+  - Turrets missed moving targets: `CannonController` now tracks the target live between 0.2 s target refreshes,
+    leads it by velocity x flight time (`Character.GetVelocity`, drag-aware flight time), fires along the exact
+    ballistic direction recomputed per barrel at fire time (max 5 deg from the barrel), and fires once the barrel is
+    within 3 deg (was 0.5). `CannonAutoAimYOffset` default 1 -> 0 (center of body).
+
 ## Building
 
 - Built with .NET SDK 9.0.202: `global.json` rollForward was changed to latestMajor.

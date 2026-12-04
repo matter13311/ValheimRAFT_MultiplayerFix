@@ -108,10 +108,12 @@ public class VehicleGuiMenuConfig : BepInExBaseConfig<VehicleGuiMenuConfig>
       ConfigHelpers.CreateConfigDescription(
         "Will allow all debug commands for non-admins. Turning this to false will only allow debug (cheat) commands if the user is an admin.",
         true, true));
-    HasDebugCannonTargets = config.BindUnique(SectionName, "HasDebugCannonTargets",
-      true,
+    // Renamed from "HasDebugCannonTargets" (default true) so existing configs pick up the new default (off).
+    // The targeting lines are a debug aid and were drawn for every turret and every target collider.
+    HasDebugCannonTargets = config.BindUnique(SectionName, "DEBUG_ShowCannonTargetingLines",
+      false,
       ConfigHelpers.CreateConfigDescription(
-        "Will allow debugging cannon targets.",
+        "Debug: draws the lines auto cannons use to find and check targets. Very noisy with several turrets. For normal play use Cannon_ShowAutoFireTracer instead.",
         false, false));
 
     HasDebugCannonTargets.SettingChanged += (sender, args) =>

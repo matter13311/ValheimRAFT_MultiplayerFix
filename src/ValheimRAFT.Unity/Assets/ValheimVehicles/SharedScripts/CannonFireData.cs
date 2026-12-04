@@ -127,6 +127,14 @@ namespace ValheimVehicles.SharedScripts.Structs
       var canApplyDamage = true;
 #endif
 
+      // Auto cannons fire along the exact ballistic direction to the led target. The barrel is only roughly
+      // aligned (see CannonController.AutoFireAlignmentTolerance), so its forward vector alone misses moving targets.
+      var shootingDirection = cannonController.cannonShooterAimPoint.forward;
+      if (cannonController.TryGetAutoFireDirection(cannonShootingPositions[0], out var autoFireDirection))
+      {
+        shootingDirection = autoFireDirection;
+      }
+
       var data = new CannonFireData
       {
 #if VALHEIM
@@ -137,7 +145,7 @@ namespace ValheimVehicles.SharedScripts.Structs
         ammoVariant = cannonController.AmmoVariant,
         allocatedAmmo = ammoToUse,
         canApplyDamage = canApplyDamage,
-        shootingDirection = cannonController.cannonShooterAimPoint.forward,
+        shootingDirection = shootingDirection,
         cannonShootingPositions = cannonShootingPositions,
         cannonLocalRotation = cannonController.cannonRotationalTransform.localRotation
       };

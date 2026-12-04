@@ -424,9 +424,147 @@ namespace ValheimVehicles.SharedScripts
 
     private Vector3? HandleFiringTargetPositionDefault()
     {
-      if (currentAimPoint != null && IsHandHeldCannon || firingTarget != null) return currentAimPoint;
-      return null;
+      if (IsHandHeldCannon) return currentAimPoint;
+      if (firingTarget == null) return null;
+      if (currentAimPoint == null) return null;
+      return GetLeadAimPoint(firingTarget, currentAimPoint.Value);
     }
+
+  #region Target leading (auto cannons)
+
+    /// <summary>
+    /// Aim where a moving target will be when the cannonball arrives, instead of where it is now.
+    /// </summary>
+    public static bool UseTargetLeading = true;
+
+    /// <summary>
+    /// The barrel only has to be this close (degrees) to the ideal angle before an auto cannon may fire.
+    /// The shot itself is fired along the exact ballistic direction (see TryGetAutoFireDirection), so a small
+    /// visual error does not cause a miss. Upstream required 0.5 degrees, which a turret tracking a moving
+    /// target rarely reaches.
+    /// </summary>
+    public static float AutoFireAlignmentTolerance = 3f;
+
+    /// <summary>Largest correction (degrees) between the barrel and the actual shot direction.</summary>
+    public static float AutoFireMaxCorrectionDegrees = 5f;
+
+    private Vector3 _lastShotOrigin;
+    private Vector3 _lastShotVelocity;
+    private Transform? _leadTarget;
+#if VALHEIM
+    private Character? _leadCharacter;
+#endif
+    private Vector3 _leadAimOffset;
+    private Vector3? _leadAssignedAimPoint;
+    private Vector3 _leadLastTargetPosition;
+    private float _leadLastSampleTime;
+    private Vector3 _leadVelocity;
+
+    /// <summary>
+    /// The TargetController refreshes currentAimPoint every 0.2s. Track the target live between refreshes
+    /// (keeping the same point on its body) and add lead for its velocity over the cannonball's flight time.
+    /// </summary>
+    private Vector3 GetLeadAimPoint(Transform target, Vector3 assignedAimPoint)
+    {
+      if (_leadTarget != target)
+      {
+        _leadTarget = target;
+#if VALHEIM
+        _leadCharacter = target.GetComponent<Character>();
+#endif
+        _leadVelocity = Vector3.zero;
+        _leadLastTargetPosition = target.position;
+        _leadLastSampleTime = Time.time;
+        _leadAssignedAimPoint = null;
+      }
+
+      if (_leadAssignedAimPoint != assignedAimPoint)
+      {
+        _leadAssignedAimPoint = assignedAimPoint;
+        _leadAimOffset = assignedAimPoint - target.position;
+      }
+
+      var livePoint = target.position + _leadAimOffset;
+      if (!UseTargetLeading) return livePoint;
+
+      var velocity = GetTargetVelocity(target);
+      if (velocity.sqrMagnitude < 0.01f) return livePoint;
+
+      var origin = cannonShooterAimPoint ? cannonShooterAimPoint.position : transform.position;
+      var predicted = livePoint;
+      // a few fixed-point iterations: flight time depends on the predicted distance.
+      for (var i = 0; i < 3; i++)
+      {
+        var flightTime = EstimateFlightTime(Vector3.Distance(origin, predicted));
+        predicted = livePoint + velocity * flightTime;
+      }
+      return predicted;
+    }
+
+    private Vector3 GetTargetVelocity(Transform target)
+    {
+#if VALHEIM
+      if (_leadCharacter != null)
+      {
+        var characterVelocity = _leadCharacter.GetVelocity();
+        // ignore bobbing/jumping for walking creatures; flying ones keep their vertical motion.
+        if (_leadCharacter.IsOnGround()) characterVelocity.y = 0f;
+        return characterVelocity;
+      }
+#endif
+      // fallback: smoothed position difference.
+      var now = Time.time;
+      var dt = now - _leadLastSampleTime;
+      if (dt >= 0.05f)
+      {
+        var rawVelocity = (target.position - _leadLastTargetPosition) / dt;
+        _leadVelocity = Vector3.Lerp(_leadVelocity, rawVelocity, 0.5f);
+        _leadLastTargetPosition = target.position;
+        _leadLastSampleTime = now;
+      }
+      return _leadVelocity;
+    }
+
+    /// <summary>
+    /// Flight time to travel a distance with linear drag: d = v0/k * (1 - e^(-k t)).
+    /// </summary>
+    public static float EstimateFlightTime(float distance)
+    {
+      var speed = Mathf.Max(1f, cannonballSpeed + 0.5f);
+      var drag = Mathf.Max(0.0001f, Cannonball.CannonBallDrag);
+      var x = distance * drag / speed;
+      if (x >= 0.95f) return -Mathf.Log(0.05f) / drag;
+      return -Mathf.Log(1f - x) / drag;
+    }
+
+    /// <summary>
+    /// Exact ballistic direction from the muzzle to the (led) target. Used as the shot direction for auto cannons,
+    /// as long as it is within AutoFireMaxCorrectionDegrees of where the barrel points.
+    /// </summary>
+    public bool TryGetAutoFireDirection(Vector3 origin, out Vector3 direction)
+    {
+      direction = Vector3.zero;
+      if (cannonFiringMode != CannonFiringMode.Auto || IsHandHeldCannon || cannonShooterAimPoint == null) return false;
+
+      var aimPoint = GetFiringTargetCurrentAimPoint();
+      if (!aimPoint.HasValue) return false;
+
+      var delta = aimPoint.Value - origin;
+      var dirXZ = new Vector3(delta.x, 0f, delta.z);
+      if (dirXZ.sqrMagnitude < 0.0001f) return false;
+      dirXZ.Normalize();
+
+      if (!CalculateBallisticAim(origin, aimPoint.Value, cannonballSpeed + 0.5f, Cannonball.CannonBallDrag, out _, out var angleDegrees)) return false;
+
+      // angleDegrees is positive upwards. Rotating around (up x dirXZ) by a negative angle tilts the direction up.
+      var candidate = Quaternion.AngleAxis(-angleDegrees, Vector3.Cross(Vector3.up, dirXZ)) * dirXZ;
+      if (Vector3.Angle(candidate, cannonShooterAimPoint.forward) > AutoFireMaxCorrectionDegrees) return false;
+
+      direction = candidate.normalized;
+      return true;
+    }
+
+  #endregion
 
     public event Action<int> OnAmmoChanged;
     public event Action OnFired;
@@ -1031,8 +1169,8 @@ namespace ValheimVehicles.SharedScripts
       cannonShooterTransform.localRotation = localRotation;
 
       // --- Firing check (with angle threshold) ---
-      var alignedYaw = Mathf.Abs(Mathf.DeltaAngle(targetYaw, cannonRotationalTransform.rotation.eulerAngles.y)) < 0.5f;
-      var alignedPitch = Quaternion.Angle(localRotation, _targetShooterLocalRotation) < 0.5f;
+      var alignedYaw = Mathf.Abs(Mathf.DeltaAngle(targetYaw, cannonRotationalTransform.rotation.eulerAngles.y)) < AutoFireAlignmentTolerance;
+      var alignedPitch = Quaternion.Angle(localRotation, _targetShooterLocalRotation) < AutoFireAlignmentTolerance;
 
       _canAutoFire = isWithinYawRange && hasPitch && alignedYaw && alignedPitch;
     }
@@ -1082,6 +1220,12 @@ namespace ValheimVehicles.SharedScripts
 
       // use a single audio clip for now. Using multiple is not worth it for perf.
       PlayFireClip();
+
+      // Brief trail of the shot for auto cannons, instead of always-on targeting lines.
+      if (cannonFiringMode == CannonFiringMode.Auto && !IsHandHeldCannon)
+      {
+        CannonShotTracer.Show(this, _lastShotOrigin, _lastShotVelocity);
+      }
 
       OnFired?.Invoke();
 
@@ -1145,6 +1289,12 @@ namespace ValheimVehicles.SharedScripts
 
       var baseForward = data.shootingDirection;
 
+      // Auto cannons fire in a staggered volley, so re-aim at the led target at the moment each barrel fires.
+      if (TryGetAutoFireDirection(barrel.projectileLoader.position, out var liveAutoDirection))
+      {
+        baseForward = liveAutoDirection;
+      }
+
 // Defensive: If forward is degenerate, fallback to transform.forward or world forward.
       if (baseForward.sqrMagnitude < 1e-5f)
       {
@@ -1168,8 +1318,10 @@ namespace ValheimVehicles.SharedScripts
       }
       loadedCannonball.CanApplyDamage = data.canApplyDamage;
       var barrelIndex = barrelCount - 1;
+      _lastShotOrigin = barrel.projectileLoader.position;
+      _lastShotVelocity = arcedForward.normalized * localSpeed;
       loadedCannonball.Fire(
-        data, this, arcedForward.normalized * localSpeed, barrelIndex);
+        data, this, _lastShotVelocity, barrelIndex);
 
       PlayMuzzleFlash(barrel);
 

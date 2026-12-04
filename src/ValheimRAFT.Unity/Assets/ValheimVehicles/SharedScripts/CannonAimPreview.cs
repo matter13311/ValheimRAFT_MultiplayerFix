@@ -52,7 +52,7 @@ namespace ValheimVehicles.SharedScripts
     private readonly List<LineRenderer> _arcs = new();
     private readonly List<LineRenderer> _rings = new();
     private readonly List<Vector3> _points = new();
-    private readonly RaycastHit[] _hitBuffer = new RaycastHit[16];
+    private static readonly RaycastHit[] _hitBuffer = new RaycastHit[16];
     private Material? _readyMaterial;
     private Material? _notReadyMaterial;
 
@@ -156,7 +156,10 @@ namespace ValheimVehicles.SharedScripts
       var material = isReady ? _readyMaterial : _notReadyMaterial;
       var color = isReady ? ReadyColor : NotReadyColor;
 
-      var hasImpact = SimulateArc(cannon, _points, out var impactPoint);
+      var aimPoint = cannon.cannonShooterAimPoint;
+      // average of the random 0..1 m/s speed bonus that each shot gets.
+      var launchVelocity = aimPoint.forward.normalized * (CannonController.cannonballSpeed + 0.5f);
+      var hasImpact = SimulatePath(cannon, aimPoint.position, launchVelocity, _points, out var impactPoint);
 
       arc.sharedMaterial = material;
       arc.startColor = color;
@@ -191,18 +194,17 @@ namespace ValheimVehicles.SharedScripts
     }
 
     /// <summary>
-    /// Steps the same motion a fired cannonball has: launch along the barrel's aim point at cannonballSpeed,
-    /// then gravity and Rigidbody linear damping each physics step. Stops at the first solid hit or the water surface.
+    /// Steps the same motion a fired cannonball has: the launch velocity, then gravity and Rigidbody linear
+    /// damping each physics step. Stops at the first solid hit or the water surface.
+    /// The cannon's own vehicle is ignored, like the real cannonball ignores it.
     /// </summary>
-    private bool SimulateArc(CannonController cannon, List<Vector3> points, out Vector3 impactPoint)
+    public static bool SimulatePath(CannonController cannon, Vector3 origin, Vector3 launchVelocity, List<Vector3> points, out Vector3 impactPoint)
     {
       points.Clear();
       impactPoint = Vector3.zero;
 
-      var aimPoint = cannon.cannonShooterAimPoint;
-      var position = aimPoint.position;
-      // average of the random 0..1 m/s speed bonus that each shot gets.
-      var velocity = aimPoint.forward.normalized * (CannonController.cannonballSpeed + 0.5f);
+      var position = origin;
+      var velocity = launchVelocity;
       var gravity = Physics.gravity;
       var dampingFactor = Mathf.Clamp01(1f - Cannonball.CannonBallDrag * PhysicsStep);
       var waterLevel = GetWaterLevel();
@@ -258,7 +260,7 @@ namespace ValheimVehicles.SharedScripts
       return false;
     }
 
-    private bool TryGetFirstHit(CannonController cannon, Vector3 origin, Vector3 direction, float distance, LayerMask mask, out RaycastHit bestHit)
+    private static bool TryGetFirstHit(CannonController cannon, Vector3 origin, Vector3 direction, float distance, LayerMask mask, out RaycastHit bestHit)
     {
       bestHit = default;
       var count = Physics.RaycastNonAlloc(origin, direction, _hitBuffer, distance, mask, QueryTriggerInteraction.Ignore);

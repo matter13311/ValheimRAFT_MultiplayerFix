@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.1.1
+
+Cannon (turret) improvements.
+
+- Turrets now hit moving creatures much more often: they aim ahead of the target (its speed x the cannonball's
+  flight time), follow it every frame, fire along the exact angle needed, and re-aim as each cannon in a volley fires.
+- Turrets fire once roughly aimed (within 3 degrees) instead of waiting for a near-perfect aim.
+- The bright targeting lines are now off by default. The setting was renamed to `DEBUG_ShowCannonTargetingLines`
+  so existing configs pick up the new default.
+- New: a faint, short trail of each turret shot. Turn it off with `Cannon_ShowAutoFireTracer`.
+- `CannonAutoAimYOffset` now defaults to 0 (aim at the center of the body). Existing configs keep their value;
+  set it to 0 if turrets shoot over targets.
+
 ## 1.1.0
 
 Cannons. **Everyone on the server needs 1.1.0** before placing the new Cannon (turret) piece.

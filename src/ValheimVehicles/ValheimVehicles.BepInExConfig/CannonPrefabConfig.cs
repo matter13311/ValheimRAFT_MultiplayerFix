@@ -14,6 +14,7 @@ public class CannonPrefabConfig : BepInExBaseConfig<CannonPrefabConfig>
 
   public static ConfigEntry<bool> Cannon_HasFireAudio = null!;
   public static ConfigEntry<bool> Cannon_ShowAimPreview = null!;
+  public static ConfigEntry<bool> Cannon_ShowAutoFireTracer = null!;
   public static ConfigEntry<float> Cannon_ReloadTime = null!;
   public static ConfigEntry<float> CannonHandHeld_ReloadTime = null!;
   public static ConfigEntry<float> CannonHandHeld_ReloadStamina = null!;
@@ -125,6 +126,7 @@ public class CannonPrefabConfig : BepInExBaseConfig<CannonPrefabConfig>
   {
     Cannon_HasFireAudio = config.BindUnique(VehicleCannonsSection, "Cannon_HasFireAudio", true, ConfigHelpers.CreateConfigDescription("Allows toggling the cannon fire audio", false, false));
     Cannon_ShowAimPreview = config.BindUnique(VehicleCannonsSection, "Cannon_ShowAimPreview", true, ConfigHelpers.CreateConfigDescription("Shows the predicted path and landing spot of the selected manual cannon group while holding Block at a steering wheel or cannon control center. Only the player aiming sees it.", false, false));
+    Cannon_ShowAutoFireTracer = config.BindUnique(VehicleCannonsSection, "Cannon_ShowAutoFireTracer", true, ConfigHelpers.CreateConfigDescription("Shows a faint, short trail of each shot fired by auto cannons (turrets).", false, false));
     Cannon_HasReloadAudio = config.BindUnique(VehicleCannonsSection, "UNSTABLE_Cannon_HasReloadAudio", false, ConfigHelpers.CreateConfigDescription("Allows toggling the reload audio. Unstable b/c it does not sound great when many of these are fired together.", false, false));
 
     Cannon_FireVelocity = config.BindUnique(VehicleCannonsSection, "Cannon_FireVelocity", 90f, ConfigHelpers.CreateConfigDescription("Allows setting cannon firing velocity", true, false, new AcceptableValueRange<float>(90f, 300f)));
@@ -138,7 +140,7 @@ public class CannonPrefabConfig : BepInExBaseConfig<CannonPrefabConfig>
     Cannon_FiringDelayPerCannon = config.BindUnique(VehicleCannonsSection, "Cannon_FiringDelayPerCannon", 0.1f, ConfigHelpers.CreateConfigDescription("Allows customizing cannon firing delays. The value is in seconds. Decimals are allowed. This makes cannons fire in a order and can allow easier strafing shots.", true, false, new AcceptableValueRange<float>(0f, 5f)));
     Cannon_ReloadTime = config.BindUnique(VehicleCannonsSection, "Cannon_ReloadTime", 6f, ConfigHelpers.CreateConfigDescription("Allows setting cannon reload delays. This makes cannons reload longer or shorter. Shortest value is 100ms highest is 60seconds", true, false, new AcceptableValueRange<float>(0.1f, 60f)));
 
-    CannonAutoAimYOffset = config.BindUnique(VehicleCannonsSection, "CannonAutoAimYOffset", 1f, ConfigHelpers.CreateConfigDescription("Set the Y offset where the cannonball attempt to hit. 0 will aim deadcenter, but it could miss due to gravity. Using above 0 will aim from center to top (1).", true, false, new AcceptableValueRange<float>(-1f, 1f)));
+    CannonAutoAimYOffset = config.BindUnique(VehicleCannonsSection, "CannonAutoAimYOffset", 0f, ConfigHelpers.CreateConfigDescription("Set the Y offset where auto cannons aim on a target. 0 aims at the center of the body (recommended: the aim already accounts for gravity), 1 aims at the top of the body.", true, false, new AcceptableValueRange<float>(-1f, 1f)));
     CannonAutoAimSpeed = config.BindUnique(VehicleCannonsSection, "CannonAutoAimSpeed", 10f, ConfigHelpers.CreateConfigDescription("Set how fast a cannon can adjust aim and fire. This speeds up both firing and animations. Lower values might not be able to fire cannons at all for smaller targets. Keep in mind sea swell will impact the aiming of cannons.", true, false, new AcceptableValueRange<float>(5f, 50f)));
     CannonAimMaxYRotation = config.BindUnique(VehicleCannonsSection, "CannonAimMaxYRotation", 15f, ConfigHelpers.CreateConfigDescription("Maximum Y rotational a cannon can turn. Left to right. Front to bow etc.", true, false, new AcceptableValueRange<float>(5f, 50f)));
     CannonControlCenter_DiscoveryRadius = config.BindUnique(CannonControlCenterSection, "DiscoveryRadius", 15f, ConfigHelpers.CreateConfigDescription("The radius in which a single cannon control center controls all cannons and detect and prevents other control radiuses from being placed. Requires a reload of the area when updating.", true, false, new AcceptableValueRange<float>(30f, 80f)));
@@ -171,6 +173,8 @@ public class CannonPrefabConfig : BepInExBaseConfig<CannonPrefabConfig>
     CannonController.HasReloadAudio = Cannon_HasReloadAudio.Value;
     CannonController.CannonReloadAudioVolume = Cannon_ReloadAudioVolume.Value;
     CannonAimPreview.IsEnabled = Cannon_ShowAimPreview.Value;
+    CannonShotTracer.IsEnabled = Cannon_ShowAutoFireTracer.Value;
+    Cannon_ShowAutoFireTracer.SettingChanged += (sender, args) => CannonShotTracer.IsEnabled = Cannon_ShowAutoFireTracer.Value;
     Cannon_ShowAimPreview.SettingChanged += (sender, args) => CannonAimPreview.IsEnabled = Cannon_ShowAimPreview.Value;
 
 
