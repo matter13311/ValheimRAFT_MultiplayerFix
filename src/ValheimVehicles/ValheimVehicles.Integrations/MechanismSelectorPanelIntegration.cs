@@ -27,7 +27,71 @@ public class MechanismSelectorPanelIntegration : MechanismSelectorPanel
 
   public static void Init()
   {
-    Game.instance.gameObject.AddComponent<MechanismSelectorPanelIntegration>();
+    // Fork: upstream added this to Game.instance.gameObject. SingletonBehaviour.Awake calls DontDestroyOnLoad on
+    // its GameObject, which kept the whole Game object (the world) alive after logging out, and a duplicate
+    // would have destroyed the Game object.
+    if (Instance) return;
+    new GameObject("ValheimVehicles_MechanismSelectorPanel").AddComponent<MechanismSelectorPanelIntegration>();
+  }
+
+  private bool _wasPanelShown;
+
+  /// <summary>
+  /// Fork: same panel fixes as SwivelUIPanelComponentIntegration.Update (on screen, cursor, Escape, save on close).
+  /// </summary>
+  private void Update()
+  {
+    var isShown = panelRoot != null && panelRoot.activeInHierarchy;
+    if (isShown && !_wasPanelShown)
+    {
+      PanelUtil.KeepPanelOnScreen((RectTransform)panelRoot.transform, GuiConfig.SwivelPanelLocation);
+    }
+    if (!isShown && _wasPanelShown && IsEditing)
+    {
+      OnPanelSave();
+      SetSavedState();
+    }
+    if (isShown != _wasPanelShown)
+    {
+      PanelUtil.SetInputBlocked(this, isShown);
+      _wasPanelShown = isShown;
+    }
+
+    if (isShown && Input.GetKeyDown(KeyCode.Escape))
+    {
+      Hide();
+    }
+
+    // Fork: outline the swivel picked in the dropdown (a cyan box with an arrow above it and a line from the
+    // switch) while this panel is open.
+    if (isShown && _currentPanelConfig.TargetSwivelId != 0 &&
+        _currentPanelConfig.SelectedAction is MechanismAction.SwivelActivateMode or MechanismAction.SwivelEditMode)
+    {
+      var swivel = SelectedSwivel ? SelectedSwivel : MechanismSwitchCustomConfig.ResolveSwivel(_currentPanelConfig.TargetSwivelId);
+      if (swivel)
+      {
+        var switchComponent = mechanismAction as MechanismSwitch;
+        SwivelGuideLines.RequestHighlight(swivel!, switchComponent ? switchComponent!.transform : null);
+      }
+    }
+  }
+
+  private void OnDisable()
+  {
+    PanelUtil.SetInputBlocked(this, false);
+    _wasPanelShown = false;
+  }
+
+  protected override void OnDestroy()
+  {
+    PanelUtil.SetInputBlocked(this, false);
+    base.OnDestroy();
+  }
+
+  protected override string[] GetActionOptionNames()
+  {
+    var values = (MechanismAction[])System.Enum.GetValues(typeof(MechanismAction));
+    return values.Select(x => MechanismSwitch.GetLocalizedActionText(x) ?? x.ToString()).ToArray();
   }
 
   protected override void OnPanelSave()

@@ -40,6 +40,13 @@ namespace ValheimVehicles.SharedScripts.UI
 
     public virtual void BindTo(IMechanismActionSetter mechanismActionSetter, bool isToggle = false)
     {
+      // fork: this reloads the config from the switch, so save pending edits of the open panel first.
+      if (IsEditing && panelRoot != null && panelRoot.activeSelf)
+      {
+        OnPanelSave();
+      }
+      SetSavedState();
+
       mechanismAction = mechanismActionSetter;
       _currentPanelConfig = new MechanismSwitchCustomConfig();
       _currentPanelConfig.ApplyFrom(mechanismAction);
@@ -165,24 +172,33 @@ namespace ValheimVehicles.SharedScripts.UI
         swivelSelectorDropdown.AddOptions(options);
       }
 
-      if (nearestSwivels.Count > 0)
+      // fork: option 0 is "N/A", so swivel i is option i + 1. Upstream selected option i (off by one) and then
+      // called OnMechanismSwivelSelected, so just opening the panel cleared or changed the lever's swivel and
+      // marked the panel as edited. Now it only shows the current target.
+      var selectedOptionIndex = 0;
+      SelectedSwivel = null;
+      if (mechanismAction.TargetSwivel != null)
       {
-        var actionInt = 0;
-        if (mechanismAction.TargetSwivel != null)
+        for (var index = 0; index < nearestSwivels.Count; index++)
         {
-          for (var index = 0; index < nearestSwivels.Count; index++)
+          if (mechanismAction.TargetSwivel == nearestSwivels[index])
           {
-            var mechanismActionNearestSwivel = nearestSwivels[index];
-            if (mechanismAction.TargetSwivel == mechanismActionNearestSwivel)
-            {
-              actionInt = index;
-              break;
-            }
+            selectedOptionIndex = index + 1;
+            SelectedSwivel = nearestSwivels[index];
+            break;
           }
         }
-        swivelSelectorDropdown.SetValueWithoutNotify(actionInt);
-        OnMechanismSwivelSelected(actionInt);
       }
+      swivelSelectorDropdown.SetValueWithoutNotify(selectedOptionIndex);
+      swivelSelectorDropdown.RefreshShownValue();
+    }
+
+    /// <summary>
+    /// Dropdown names for MechanismAction, in enum order.
+    /// </summary>
+    protected virtual string[] GetActionOptionNames()
+    {
+      return Enum.GetNames(typeof(MechanismAction));
     }
 
     protected virtual void OnPanelSave()
@@ -234,14 +250,16 @@ namespace ValheimVehicles.SharedScripts.UI
       panelContent = SwivelUIHelpers.CreateContent("Content", viewport.transform, viewStyles, null, null);
       scrollRect.content = panelContent.GetComponent<RectTransform>();
 
-      SwivelUIHelpers.AddRowWithButton(panelContent.transform, viewStyles, ModTranslations.SharedKey_Mode, "X", 24, 24, out _, Hide);
+      // fork: the close button was 24x24 and easy to miss.
+      SwivelUIHelpers.AddRowWithButton(panelContent.transform, viewStyles, ModTranslations.SharedKey_Mode, "X", 48f, 48f, out _, Hide);
 
-      var options = Enum.GetNames(typeof(MechanismAction));
-      var selectedOptionIndex = options.ToList().IndexOf(_currentPanelConfig.SelectedAction.ToString());
+      // fork: option index == enum value; names may be localized by the integration.
+      var options = GetActionOptionNames();
+      var selectedOptionIndex = Mathf.Clamp((int)_currentPanelConfig.SelectedAction, 0, options.Length - 1);
 
       actionDropdown = SwivelUIHelpers.AddDropdownRow(panelContent.transform, viewStyles, Localization.instance.Localize("$valheim_vehicles_mechanism_mode_configure"),
         options,
-        _currentPanelConfig.SelectedAction.ToString(),
+        options[selectedOptionIndex],
         OnActionChanged
       );
 

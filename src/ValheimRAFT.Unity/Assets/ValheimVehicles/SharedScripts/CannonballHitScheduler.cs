@@ -66,6 +66,37 @@ namespace ValheimVehicles.SharedScripts
       SetupCoroutines();
     }
 
+#if VALHEIM
+    /// <summary>
+    /// Fork: in Valheim this lives on Game.instance.gameObject (see TryInit) so it is destroyed with the world.
+    /// The base Awake called DontDestroyOnLoad(gameObject), which marked the world's root object to survive scene
+    /// loads: after the first cannonball hit, logging out left ZNet, ZNetScene and the world's renderers alive next
+    /// to the main menu (black screen, "same key" error from CinematicsManager, InstanceRenderer null mesh spam).
+    /// The base also destroys the whole GameObject on a duplicate, which here would be the world itself.
+    /// </summary>
+    public override void Awake()
+    {
+      if (Instance != null && Instance != this)
+      {
+        Destroy(this);
+        return;
+      }
+      Instance = this;
+      OnAwake();
+    }
+
+    protected override void OnDestroy()
+    {
+      base.OnDestroy();
+      // Queued hits/sounds point at the old world's objects.
+      _queuedDamageInfo.Clear();
+      CannonballImpactAudioQueue.Clear();
+      CurrentImpactAudioCannonball = null;
+      m_scheduledShieldUpdates.Clear();
+      m_scheduledShieldHitPoints.Clear();
+    }
+#endif
+
     public override void OnAwake()
     {
       SetupCoroutines();

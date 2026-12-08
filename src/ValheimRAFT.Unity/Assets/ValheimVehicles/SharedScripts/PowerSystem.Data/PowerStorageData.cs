@@ -78,9 +78,10 @@ namespace ValheimVehicles.SharedScripts.PowerSystem.Compute
       if (Mathf.Approximately(EnergyCapacity, val)) return;
       EnergyCapacity = val;
 
-      if (EnergyCapacity > Energy)
+      // Fork: was Mathf.Max(Energy, EnergyCapacity), which filled the battery for free whenever capacity changed.
+      if (Energy > EnergyCapacity)
       {
-        Energy = Mathf.Max(Energy, EnergyCapacity);
+        Energy = EnergyCapacity;
         MarkDirty(VehicleZdoVars.PowerSystem_Energy);
       }
 
@@ -91,7 +92,9 @@ namespace ValheimVehicles.SharedScripts.PowerSystem.Compute
     {
       var nextEnergy = MathX.Clamp(val, 0f, EnergyCapacity);
 
-      if (!Mathf.Approximately(nextEnergy, EnergyCapacity))
+      // Fork: compared against EnergyCapacity, so a battery could never reach full. The generator then kept
+      // burning fuel every tick to "fill" it and the energy was thrown away (fast, constant fuel drain).
+      if (!Mathf.Approximately(nextEnergy, Energy))
       {
         Energy = nextEnergy;
         MarkDirty(VehicleZdoVars.PowerSystem_Energy);

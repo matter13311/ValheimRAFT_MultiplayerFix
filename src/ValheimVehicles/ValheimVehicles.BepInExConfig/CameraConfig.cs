@@ -1,4 +1,4 @@
-using BepInEx.Configuration;
+﻿using BepInEx.Configuration;
 using UnityEngine;
 using ValheimVehicles.Components;
 using ValheimVehicles.Helpers;
@@ -21,6 +21,7 @@ public class CameraConfig : BepInExBaseConfig<CameraConfig>
 
   // zoom
   public static ConfigEntry<float> VehicleCameraZoomMaxDistance = null!;
+  public static ConfigEntry<float> VehicleSteeringCameraMaxDistance = null!;
 
   /// <summary>
   /// Debug will always run this. However, OnboardController should control this normally.
@@ -74,6 +75,13 @@ public class CameraConfig : BepInExBaseConfig<CameraConfig>
       ConfigHelpers.CreateConfigDescription(
         "Allows the camera to zoom out between 8 and 64 meters. Percentage based zoom.",
         true, true, new AcceptableValueRange<float>(0f, 1f)));
+
+    VehicleSteeringCameraMaxDistance = config.BindUnique(CameraZoomKey,
+      "VehicleSteeringCameraMaxDistance",
+      30f,
+      ConfigHelpers.CreateConfigDescription(
+        "How far (meters) the camera can zoom out while steering a vehicle. Scroll out to use it. 0 keeps the normal limit (about 6-8 m). Works even when VehicleCameraZoom_Enabled is off.",
+        false, false, new AcceptableValueRange<float>(0f, 80f)));
 
     VehicleCameraZoomMaxDistance.SettingChanged +=
       (_, _) => OnCameraZoomChange();

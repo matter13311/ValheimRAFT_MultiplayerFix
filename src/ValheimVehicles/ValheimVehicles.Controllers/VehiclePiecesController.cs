@@ -860,6 +860,20 @@
         if (zNetView.m_zdo == null || !zNetView.m_zdo.IsValid()) continue;
         zNetView.m_zdo.SetOwner(playerOwnerId);
       }
+
+      // Fork: also hand over every registered piece ZDO of this vehicle, including pieces that are not loaded as
+      // m_pieces here (e.g. built on a swivel) and swivels the server took over. Only the owner's position updates
+      // reach other peers, so a piece owned by someone else stays behind while the ship moves.
+      if (Manager != null && Manager.PersistentZdoId != 0 && ZDOMan.instance != null &&
+          m_allPieces.TryGetValue(Manager.PersistentZdoId, out var allPieceIds))
+      {
+        foreach (var zdoId in allPieceIds)
+        {
+          var zdo = ZDOMan.instance.GetZDO(zdoId);
+          if (!IsPieceOfVehicle(zdo, Manager.PersistentZdoId)) continue;
+          if (zdo!.GetOwner() != playerOwnerId) zdo.SetOwner(playerOwnerId);
+        }
+      }
     }
 
     /// <summary>

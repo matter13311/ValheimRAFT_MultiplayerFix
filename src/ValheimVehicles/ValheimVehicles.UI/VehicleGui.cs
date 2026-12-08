@@ -156,6 +156,7 @@
 
     private void OnDisable()
     {
+      PanelUtil.SetInputBlocked(this, false);
       RemoveGui();
     }
 
@@ -432,6 +433,9 @@
     private void OnConfigCommandsPanelToggle(Text buttonText)
     {
       var nextState = !configWindow.activeSelf;
+      buttonText.text = nextState ? vehicleConfigHide : vehicleConfigShow;
+      // fork: keep the static state in step, or the next lever press toggled from a stale value.
+      hasConfigPanelOpened = nextState;
       HideOrShowVehicleConfigPanel(nextState, false);
     }
 
@@ -439,7 +443,61 @@
     {
       var nextState = !commandsWindow.activeSelf;
       buttonText.text = nextState ? vehicleCommandsHide : vehicleCommandsShow;
+      hasCommandsWindowOpened = nextState;
       HideOrShowCommandPanel(nextState, false);
+    }
+
+    private bool _lastCommandsMenuOpen;
+    private bool _lastConfigMenuOpen;
+
+    /// <summary>
+    /// Fork: the commands/config menus (opened from a lever in "Commands" mode or the vehicle commands) never freed
+    /// the mouse, so nothing could be clicked and the camera turned instead; the only way out was aiming at the
+    /// lever again behind the menu. While either menu is open the cursor is freed and input blocked, Escape closes
+    /// both, and the Show/Hide button labels follow the real state (opening from a lever left them on "Show").
+    /// </summary>
+    private void Update()
+    {
+      var commandsOpen = commandsWindow != null && commandsWindow.activeInHierarchy;
+      var configOpen = configWindow != null && configWindow.activeInHierarchy;
+
+      if ((commandsOpen || configOpen) && Input.GetKeyDown(KeyCode.Escape))
+      {
+        CloseAllMenus();
+        commandsOpen = false;
+        configOpen = false;
+      }
+
+      PanelUtil.SetInputBlocked(this, commandsOpen || configOpen);
+
+      if (commandsOpen != _lastCommandsMenuOpen)
+      {
+        _lastCommandsMenuOpen = commandsOpen;
+        SetToggleButtonLabel(commandsToggleButtonWindow, commandsOpen ? vehicleCommandsHide : vehicleCommandsShow);
+      }
+
+      if (configOpen != _lastConfigMenuOpen)
+      {
+        _lastConfigMenuOpen = configOpen;
+        SetToggleButtonLabel(configToggleButtonWindow, configOpen ? vehicleConfigHide : vehicleConfigShow);
+      }
+    }
+
+    private static void SetToggleButtonLabel(GameObject? toggleWindow, string label)
+    {
+      if (toggleWindow == null) return;
+      // the toggle button is created before the menu panel, so it is the first button under the toggle window.
+      var button = toggleWindow.GetComponentInChildren<Button>(true);
+      var text = button != null ? button.GetComponentInChildren<Text>(true) : null;
+      if (text != null) text.text = label;
+    }
+
+    public static void CloseAllMenus()
+    {
+      hasCommandsWindowOpened = false;
+      hasConfigPanelOpened = false;
+      HideOrShowCommandPanel(false, !isCommandsToggleButtonVisible);
+      HideOrShowVehicleConfigPanel(false, !isConfigPanelToggleButtonVisible);
     }
 
     private const string CommandsPanelWindowName = "ValheimVehicles_commandsWindow";

@@ -124,9 +124,14 @@ public class MechanismSwitch : AnimatedLeverMechanism, IAnimatorHandler, Interac
   public IEnumerator ScheduleIntendedAction()
   {
     _timer.Restart();
-    while (_timer.ElapsedMilliseconds < 10000f && (isActiveAndEnabled || !prefabConfigSync || !prefabConfigSync.HasInitLoaded || !this.IsNetViewValid()))
+    // Fork: this waited WHILE the switch was enabled and restarted the timer every step, so it never finished and
+    // the auto-detection below (switch on/next to a swivel = Swivel mode) never ran. Wait until it is ready instead.
+    while (_timer.ElapsedMilliseconds < 10000f && (!isActiveAndEnabled || !prefabConfigSync || !prefabConfigSync.HasInitLoaded || !this.IsNetViewValid()))
     {
-      _timer.Restart();
+      if (prefabConfigSync && !prefabConfigSync.HasInitLoaded && this.IsNetViewValid())
+      {
+        prefabConfigSync.Load();
+      }
       yield return new WaitForFixedUpdate();
     }
 
@@ -158,7 +163,9 @@ public class MechanismSwitch : AnimatedLeverMechanism, IAnimatorHandler, Interac
   {
     prefabConfigSync.Load();
     // Already set and stored a SelectedAction and Swivel.
-    if (targetSwivelId != 0 || SelectedAction is not MechanismAction.None)
+    // Fork: CommandsHud (the debug commands menu) was the unset default, so it counts as unset here; a switch with
+    // it is re-detected and only switches to Swivel mode when a swivel is right there.
+    if (targetSwivelId != 0 || SelectedAction is not (MechanismAction.None or MechanismAction.CommandsHud))
     {
       if (SelectedAction is MechanismAction.SwivelActivateMode or MechanismAction.SwivelEditMode)
       {
@@ -182,7 +189,7 @@ public class MechanismSwitch : AnimatedLeverMechanism, IAnimatorHandler, Interac
     }
 
     // for None status / new prefab
-    if (TargetSwivelId == 0 && SwivelHelpers.FindAllSwivelsWithinRange(transform.position, out _, out var closestSwivel) && Vector3.Distance(transform.position, closestSwivel.transform.position) < 1f)
+    if (TargetSwivelId == 0 && SwivelHelpers.FindAllSwivelsWithinRange(transform.position, out _, out var closestSwivel) && Vector3.Distance(transform.position, closestSwivel.transform.position) < 3f)
     {
       TargetSwivel = closestSwivel;
       SetMechanismAction(MechanismAction.SwivelActivateMode);
@@ -204,14 +211,33 @@ public class MechanismSwitch : AnimatedLeverMechanism, IAnimatorHandler, Interac
         yield break;
       }
 
-      if (PrefabNames.IsVehicle(pieceController.ComponentName))
-      {
-        SetMechanismAction(MechanismAction.CommandsHud);
-        yield break;
-      }
     }
 
-    SetMechanismAction(PowerSystemConfig.Mechanism_Switch_DefaultAction.Value);
+    // Fork: new switches used to become "Edit Menu" (CommandsHud, the vehicle debug commands menu) on vehicles and
+    // by default. Now: the nearest swivel within LinkSwivelRange, otherwise None (Shift+E to pick an action).
+    if (TryLinkNearestSwivel())
+    {
+      yield break;
+    }
+
+    var defaultAction = PowerSystemConfig.Mechanism_Switch_DefaultAction.Value;
+    SetMechanismAction(defaultAction == MechanismAction.CommandsHud ? MechanismAction.None : defaultAction);
+  }
+
+  public const float LinkSwivelRange = 8f;
+
+  /// <summary>
+  /// Fork: links this switch to the closest swivel within LinkSwivelRange and sets Swivel mode.
+  /// </summary>
+  public bool TryLinkNearestSwivel()
+  {
+    if (!SwivelHelpers.FindAllSwivelsWithinRange(transform.position, out _, out var closestSwivel) || !closestSwivel) return false;
+    if (Vector3.Distance(transform.position, closestSwivel.transform.position) > LinkSwivelRange) return false;
+
+    TargetSwivel = closestSwivel;
+    SetMechanismAction(MechanismAction.SwivelActivateMode);
+    SetMechanismSwivel(closestSwivel);
+    return true;
   }
 
   public void OnEnable()
@@ -350,9 +376,15 @@ public class MechanismSwitch : AnimatedLeverMechanism, IAnimatorHandler, Interac
   {
     switch (SelectedAction)
     {
-      // do nothing for this
+      // Fork: an unset switch links to a nearby swivel on first press (e.g. the swivel was built after the switch).
       case MechanismAction.None:
-        break;
+        if (TryLinkNearestSwivel())
+        {
+          Player.m_localPlayer?.Message(MessageHud.MessageType.Center, "Switch linked to the nearest swivel");
+          return true;
+        }
+        Player.m_localPlayer?.Message(MessageHud.MessageType.Center, "This switch does nothing yet. Shift+E to choose an action.");
+        return false;
       case MechanismAction.CommandsHud:
         HandleToggleCommandsHud();
         break;
@@ -637,6 +669,10 @@ public class MechanismSwitch : AnimatedLeverMechanism, IAnimatorHandler, Interac
       return false;
     }
 
+    // fork: Valheim repeats Interact(hold: true) while the key is held. Shift+E hold calls fell through to
+    // OnAltPressHandler and toggled the mode panel open/closed every repeat, so it seemed impossible to close.
+    if (hold) return false;
+
     if (!alt)
     {
       return OnPressHandler(character);
@@ -645,7 +681,7 @@ public class MechanismSwitch : AnimatedLeverMechanism, IAnimatorHandler, Interac
     return OnAltPressHandler();
   }
 
-  public string GetLocalizedActionText(MechanismAction action)
+  public static string GetLocalizedActionText(MechanismAction action)
   {
     return action switch
     {
@@ -690,6 +726,17 @@ public class MechanismSwitch : AnimatedLeverMechanism, IAnimatorHandler, Interac
     if (SelectedAction == MechanismAction.SwivelActivateMode)
     {
       message += $"\n{ModTranslations.MechanismSwitch_AltHoldActionString}";
+    }
+
+    // Fork: say which swivel the switch is linked to, so it's clear the link worked.
+    if ((SelectedAction == MechanismAction.SwivelActivateMode || SelectedAction == MechanismAction.SwivelEditMode) && TargetSwivel)
+    {
+      var distance = Vector3.Distance(transform.position, TargetSwivel.transform.position);
+      message += $"\nLinked to swivel ({distance:0.#} m away, mode: {TargetSwivel.Mode})";
+    }
+    else if (SelectedAction == MechanismAction.None)
+    {
+      message += "\nNot linked. Press to link the nearest swivel, or Shift+E to choose.";
     }
 
     if (TargetSwivel && TargetSwivel.swivelPowerConsumer)

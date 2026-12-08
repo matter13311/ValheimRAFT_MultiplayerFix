@@ -1,4 +1,4 @@
-#region
+﻿#region
 
   using System.Collections.Generic;
   using UnityEngine;
@@ -191,8 +191,11 @@
     {
       if (!m_stepObject) return;
 
-      if (Mathf.Abs(transform.rotation.eulerAngles.x) > 40 ||
-          Mathf.Abs(transform.rotation.eulerAngles.z) > 40)
+      // eulerAngles are 0..360, so a ship leaning a few degrees the "negative" way read as 355 and the
+      // ladder never updated (stayed at 0 steps = invisible, or kept a stale length). Use signed angles.
+      var euler = transform.rotation.eulerAngles;
+      if (Mathf.Abs(Mathf.DeltaAngle(0f, euler.x)) > 40 ||
+          Mathf.Abs(Mathf.DeltaAngle(0f, euler.z)) > 40)
         return;
 
       if (rayMask == 0)
@@ -211,7 +214,11 @@
       for (var i = 0; i < hits.Length; i++)
       {
         var hit = hits[i];
+        // ignore the ladder's own colliders (its steps), and anything touching the top of the ladder
+        // (the rail/deck it hangs from). Both made the ladder shrink to a step or two at random.
         if (!(hit.collider == m_collider) &&
+            !hit.collider.transform.IsChildOf(transform) &&
+            hit.distance > 0.35f &&
             !hit.collider.GetComponentInParent<Character>() &&
             hit.distance < m_ladderHeight)
         {
@@ -237,7 +244,9 @@
         var waterdist = (hitpoint - raystart).magnitude + 2f;
         if (waterdist < m_ladderHeight)
         {
-          if (m_lastHitWaterDistance != 0f) waterdist = m_lastHitWaterDistance;
+          // keep the previous length while it is close (avoids flicker from waves), but follow real
+          // changes. The old code kept the first value forever.
+          if (m_lastHitWaterDistance != 0f && Mathf.Abs(m_lastHitWaterDistance - waterdist) < 1.5f) waterdist = m_lastHitWaterDistance;
 
           m_ladderHeight = waterdist;
           m_lastHitWaterDistance = waterdist;

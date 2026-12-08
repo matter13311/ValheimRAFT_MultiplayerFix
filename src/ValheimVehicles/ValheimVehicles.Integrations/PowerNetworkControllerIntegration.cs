@@ -25,6 +25,7 @@ public partial class PowerNetworkControllerIntegration : PowerNetworkController
   public float lastUpdate = 0f;
   public float lastDeltaTime = 0f;
   public bool canLateUpdate = false;
+  private float _nextMoveCheck;
 
 
   protected override void Update()
@@ -32,10 +33,21 @@ public partial class PowerNetworkControllerIntegration : PowerNetworkController
     base.Update();
 
     if (Time.time < _nextUpdate) return;
+    // Fork: on the first tick lastUpdate was 0, so the first simulation step was "seconds since game start" long
+    // (minutes of fuel burned at once). Clamp to at most two intervals.
+    var isFirstTick = _nextUpdate <= 0f;
     lastUpdate = _nextUpdate;
     _nextUpdate = Time.time + _updateInterval;
     canLateUpdate = true;
-    lastDeltaTime = _nextUpdate - lastUpdate;
+    lastDeltaTime = isFirstTick ? _updateInterval : Mathf.Clamp(_nextUpdate - lastUpdate, 0f, _updateInterval * 2f);
+
+    // Fork: re-cluster when power pieces moved (pieces placed on a ship are moved to the ship position after they
+    // register, and ships move).
+    if (Time.time >= _nextMoveCheck)
+    {
+      _nextMoveCheck = Time.time + 2f;
+      PowerSystemClusterManager.RebuildIfNodesMoved();
+    }
 
     // doing this outside physics update is better otherwise host will pause power simulation when pausing.
     Server_Simulate();

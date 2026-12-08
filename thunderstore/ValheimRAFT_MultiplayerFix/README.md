@@ -25,6 +25,7 @@ If the official mod already works for you, use the official mod.
 6. **Cannons.** Auto-firing cannons on ships never fired, cannons used up cannonballs when they could not fire,
    and cannon damage depended on who owned the ship.
 7. **Flight.** After holding Jump for a while, Crouch took several seconds to stop the climb.
+8. **Anchor after relog.** Anchored ships came back un-anchored after logging out and back in.
 
 This fork also adds:
 
@@ -33,6 +34,8 @@ This fork also adds:
   two-barrel turret in debug builds). They lead moving targets, only aim at targets they can hit, and can be
   switched on/off at the steering wheel with Block + Run. Both need Mechanical Springs (Mistlands).
   Everyone on the server must run this fork before one is placed.
+- **Crewed weapons.** Ballista, Cannon, Twin and Quad Cannon and a rapid-fire Repeater Ballista that a player
+  mans (E) and aims with the mouse. Ammo comes from the gunner's inventory.
 
 Everything else is identical to ValheimRAFT 5.1.3.
 

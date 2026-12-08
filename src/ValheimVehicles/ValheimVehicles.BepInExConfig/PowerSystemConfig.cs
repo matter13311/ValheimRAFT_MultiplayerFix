@@ -80,7 +80,9 @@ public class PowerSystemConfig : BepInExBaseConfig<PowerSystemConfig>
   {
     foreach (var powerStorage in PowerSystemRegistry._storages)
     {
-      powerStorage.SetEnergy(PowerStorage_Capacity.Value);
+      // Fork: this set every battery's energy (not capacity) to the capacity value.
+      powerStorage.SetCapacity(PowerStorage_Capacity.Value);
+      powerStorage.Save();
     }
   }
 
@@ -225,7 +227,7 @@ public class PowerSystemConfig : BepInExBaseConfig<PowerSystemConfig>
     PowerSource_EitrEfficiency.SettingChanged += (sender, args) => UpdatePowerSources();
     PowerSource_FuelConsumptionRate.SettingChanged += (sender, args) => UpdatePowerSources();
     // storages
-    PowerStorage_Capacity.SettingChanged += (sender, args) => UpdatePowerSources();
+    PowerStorage_Capacity.SettingChanged += (sender, args) => UpdatePowerStorages();
 
     // consumers (swivels, vehicles)
     SwivelPowerDrain.SettingChanged += (sender, args) => UpdatePowerConsumers();

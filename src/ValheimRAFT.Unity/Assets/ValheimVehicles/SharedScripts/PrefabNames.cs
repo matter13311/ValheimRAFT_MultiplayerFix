@@ -307,6 +307,24 @@
       public static readonly string CannonTurretSingle =
         $"{ValheimVehiclesPrefix}_Cannon_Turret_Tier1_Single";
 
+      // Player-manned ballista (fork), a clone of the vanilla piece_turret.
+      public static readonly string CrewedBallista =
+        $"{ValheimVehiclesPrefix}_Crewed_Ballista";
+      // Player-aimed cannon (fork). Starts with CannonFixedTier1 so CannonController treats it as a fixed cannon.
+      public static readonly string CrewedCannon =
+        $"{ValheimVehiclesPrefix}_Cannon_Fixed_Tier1_Crewed";
+      // Multi-barrel crewed cannons (fork), barrels fire one after another.
+      public static readonly string CrewedCannonTwin =
+        $"{ValheimVehiclesPrefix}_Cannon_Fixed_Tier1_Crewed_Twin";
+      public static readonly string CrewedCannonQuad =
+        $"{ValheimVehiclesPrefix}_Cannon_Fixed_Tier1_Crewed_Quad";
+      // Rapid-fire instant-hit ballista (fork) and its ammo.
+      public static readonly string RepeaterBallista =
+        $"{ValheimVehiclesPrefix}_Repeater_Ballista";
+      public static readonly string RepeaterBolt =
+        $"{ValheimVehiclesPrefix}_Repeater_Bolt";
+      public const string RepeaterBoltAmmoType = "$ammo_valheimvehicles_repeaterbolt";
+
       public static readonly string CannonballSolid =
         $"{ValheimVehiclesPrefix}_Cannonball_Solid";
       public static readonly string CannonballExplosive =

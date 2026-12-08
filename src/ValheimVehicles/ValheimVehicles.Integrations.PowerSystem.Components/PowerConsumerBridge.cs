@@ -19,7 +19,8 @@ namespace ValheimVehicles.Integrations
     public Vector3 ConnectorPoint => transform.position;
     public bool IsActive => Data.IsActive;
     public bool IsDemanding => Data.IsDemanding;
-    public bool IsPowerDenied => Data.CanRunConsumerForDeltaTime(1f);
+    // Fork: was missing the !, so this reported "denied" exactly when there was power.
+    public bool IsPowerDenied => !Data.CanRunConsumerForDeltaTime(1f);
 
     public void SetData(PowerConsumerData data)
     {

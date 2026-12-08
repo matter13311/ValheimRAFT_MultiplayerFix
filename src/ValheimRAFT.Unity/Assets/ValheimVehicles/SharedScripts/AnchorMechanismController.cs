@@ -53,6 +53,9 @@ namespace ValheimVehicles.SharedScripts
         AnchorState
           .Recovered; // Current state of the anchor (Idle, Dropping, Reeling)
 
+    /// <summary>State before the last change (fork): lets subclasses tell a finished drop/reel from a pushed state.</summary>
+    public AnchorState previousState = AnchorState.Recovered;
+
     public LineRenderer ropeLine; // LineRenderer to visualize rope
 
     public Rigidbody prefabRigidbody;
@@ -225,6 +228,7 @@ namespace ValheimVehicles.SharedScripts
         StartDropping();
       }
 
+      previousState = currentState;
       currentState = newState;
 
       UpdateHoverText(text);

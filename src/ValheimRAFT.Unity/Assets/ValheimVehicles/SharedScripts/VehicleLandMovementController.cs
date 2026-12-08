@@ -131,6 +131,14 @@ namespace ValheimVehicles.SharedScripts
     public float antiReverseAcceleration = 18f;
     public float downhillOverspeedBrakeAcceleration = 12f;
 
+    [Header("Step Assist (fork)")]
+    [Tooltip("Highest ledge (m) the treads are helped over. 0 turns step assist off.")]
+    public float stepAssistMaxHeight = 1f;
+    [Tooltip("Upward acceleration (m/s^2) applied at a tread's leading edge while it is pressed against a low ledge.")]
+    public float stepAssistLiftAcceleration = 8f;
+    [Tooltip("Pitch angular velocity damping. Roll keeps rollPitchStabilization. Lower lets the nose rise over bumps.")]
+    public float pitchStabilization = 2.5f;
+
     [Header("Idle Hold")]
     public float idlePlanarSnapSpeed = 0.08f;
     public float idleAngularSnapSpeed = 0.04f;
@@ -158,6 +166,9 @@ namespace ValheimVehicles.SharedScripts
     private float _currentAccelerationScale = 0.7f;
     private float _lastGroundTouchElapsed = 10f;
     private const float IdleStopDurationSeconds = 3f;
+    // Fork: braking stops the vehicle much faster than coasting to a stop.
+    private const float BrakeStopDurationSeconds = 0.75f;
+    private float _currentHoldDurationSeconds = IdleStopDurationSeconds;
 
     private bool _wasIdleLastFixedUpdate;
     private float _idleStopElapsed;
@@ -353,12 +364,14 @@ namespace ValheimVehicles.SharedScripts
       var centerPosition = treadComponent.CenterObj.transform.position;
       var treadLowestPosition = new Vector3(centerPosition.x, centerPosition.y - treadComponent.localBounds.extents.y, centerPosition.z);
 
-      var origin = treadLowestPosition - Vector3.up * 0.25f;
+      // Fork: the ray started 0.25 m BELOW the tread bottom, so on a bump or slope it started inside the terrain
+      // and missed it, and the vehicle counted as airborne (no drive at all). Start above the bottom instead.
+      var origin = treadLowestPosition + Vector3.up * 0.5f;
       var hitCount = Physics.RaycastNonAlloc(
         origin,
         Vector3.down,
         GroundHitBuffer,
-        1.5f,
+        2.25f,
         LayerHelpers.PhysicalLayerMask,
         QueryTriggerInteraction.Ignore
       );
@@ -573,14 +586,10 @@ namespace ValheimVehicles.SharedScripts
         vehicleRootBody.AddTorque(driveTransform.up * yawDampAccel, ForceMode.Acceleration);
       }
 
-      var rollPitchAngular = new Vector3(localAngularVelocity.x, 0f, localAngularVelocity.z);
-      var correctiveWorldTorque = driveTransform.TransformDirection(-rollPitchAngular * rollPitchStabilization);
+      // Fork: pitch (x) gets its own, weaker damping. The shared value 8 fought the nose lifting over every bump.
+      var rollPitchAngular = new Vector3(localAngularVelocity.x * pitchStabilization, 0f, localAngularVelocity.z * rollPitchStabilization);
+      var correctiveWorldTorque = driveTransform.TransformDirection(-rollPitchAngular);
       vehicleRootBody.AddTorque(correctiveWorldTorque, ForceMode.Acceleration);
-    }
-
-    private bool IsIdleInput()
-    {
-      return Mathf.Abs(inputMovement) < 0.05f && Mathf.Abs(inputTurnForce) < 0.05f;
     }
 
     private void BeginIdleStop(Vector3 groundNormal)
@@ -604,26 +613,37 @@ namespace ValheimVehicles.SharedScripts
       _idleStartYawVelocityLocal = 0f;
     }
 
-    private void ApplyIdleStop(Vector3 groundNormal)
+    private void ApplyIdleStop(Vector3 groundNormal, float durationSeconds)
     {
       if (!_wasIdleLastFixedUpdate)
       {
         BeginIdleStop(groundNormal);
+        _currentHoldDurationSeconds = durationSeconds;
+      }
+      else if (durationSeconds < _currentHoldDurationSeconds)
+      {
+        // Brake pressed while coasting to a stop: restart from the current velocity with the shorter duration.
+        BeginIdleStop(groundNormal);
+        _currentHoldDurationSeconds = durationSeconds;
       }
       else
       {
-        _idleStopElapsed = Mathf.Min(_idleStopElapsed + Time.fixedDeltaTime, IdleStopDurationSeconds);
+        _idleStopElapsed = Mathf.Min(_idleStopElapsed + Time.fixedDeltaTime, _currentHoldDurationSeconds);
       }
 
-      var t = IdleStopDurationSeconds <= 0f
+      var t = _currentHoldDurationSeconds <= 0f
         ? 1f
-        : Mathf.Clamp01(_idleStopElapsed / IdleStopDurationSeconds);
+        : Mathf.Clamp01(_idleStopElapsed / _currentHoldDurationSeconds);
 
       var remainingPlanarVelocity = Vector3.Lerp(_idleStartPlanarVelocity, Vector3.zero, t);
 
       var currentVelocity = vehicleRootBody.linearVelocity;
       var normalVelocity = Vector3.Project(currentVelocity, groundNormal);
       vehicleRootBody.linearVelocity = normalVelocity + remainingPlanarVelocity;
+
+      // Fork: the treads are almost frictionless, so gravity along a slope re-adds velocity during every physics
+      // step after the line above zeroes it, and the vehicle crept downhill. Cancel that part of gravity.
+      vehicleRootBody.AddForce(-Vector3.ProjectOnPlane(Physics.gravity, groundNormal), ForceMode.Acceleration);
 
       var driveTransform = GetDriveTransform();
       var localAngularVelocity = driveTransform.InverseTransformDirection(vehicleRootBody.angularVelocity);
@@ -685,11 +705,15 @@ namespace ValheimVehicles.SharedScripts
       currentTrackWidth = GetCurrentTrackWidth();
       currentVehicleCenter = GetVehicleCenterWorld();
 
-      var isIdle = IsIdleInput() && !IsBraking;
+      // Fork: braking used the weaker force-based path below (max 8 m/s^2, still steering with the rudder), so a
+      // braked vehicle kept sliding and turning. Now it uses the same velocity hold as idle, only faster.
+      // Idle also uses the effective inputs: with speed Stop the inputs above are zeroed, but a rudder left turned
+      // made the raw input non-idle, so the vehicle got no hold at all.
+      var isHolding = IsBraking || (Mathf.Abs(moveInput) < 0.05f && Mathf.Abs(turnInput) < 0.05f);
 
-      if (isIdle)
+      if (isHolding)
       {
-        ApplyIdleStop(groundNormal);
+        ApplyIdleStop(groundNormal, IsBraking ? BrakeStopDurationSeconds : IdleStopDurationSeconds);
         vehicleRootBody.AddForce(-groundNormal * groundedDownforce, ForceMode.Acceleration);
         return;
       }
@@ -753,6 +777,11 @@ namespace ValheimVehicles.SharedScripts
 
       vehicleRootBody.AddForce(driveForward * desiredForwardAccel, ForceMode.Acceleration);
 
+      if (Mathf.Abs(moveInput) > 0.05f)
+      {
+        ApplyStepAssist(moveInput > 0f ? driveForward : -driveForward, groundNormal);
+      }
+
       var lateralHold = Mathf.Abs(moveInput) < 0.05f
         ? Mathf.Max(lateralGripAcceleration, slopeLateralHoldAcceleration)
         : lateralGripAcceleration;
@@ -807,6 +836,62 @@ namespace ValheimVehicles.SharedScripts
       currentLeftForce = currentLeftTargetSpeed;
       currentRightForce = currentRightTargetSpeed;
     }
+    private static readonly RaycastHit[] StepHitBuffer = new RaycastHit[8];
+
+    private bool TryGetBlockingHit(Vector3 origin, Vector3 direction, float distance, out RaycastHit blockingHit)
+    {
+      blockingHit = default;
+      var hitCount = Physics.RaycastNonAlloc(origin, direction, StepHitBuffer, distance, LayerHelpers.PhysicalLayerMask, QueryTriggerInteraction.Ignore);
+      var found = false;
+      for (var i = 0; i < hitCount; i++)
+      {
+        var hit = StepHitBuffer[i];
+        if (!IsValidGroundHit(hit)) continue;
+        if (found && hit.distance >= blockingHit.distance) continue;
+        blockingHit = hit;
+        found = true;
+      }
+      return found;
+    }
+
+    /// <summary>
+    /// Fork: the treads are near frictionless convex hulls pushed by a capped horizontal force, so even a small
+    /// ledge or terrain lip stopped the vehicle. When a tread's leading edge is against something steep that is
+    /// lower than stepAssistMaxHeight (free space above it), lift that edge so the tread rides up and over.
+    /// </summary>
+    private void ApplyStepAssist(Vector3 moveDirection, Vector3 groundNormal)
+    {
+      if (stepAssistMaxHeight <= 0f || stepAssistLiftAcceleration <= 0f) return;
+      ApplyStepAssistForTread(treadsLeftMovingComponent, moveDirection, groundNormal);
+      ApplyStepAssistForTread(treadsRightMovingComponent, moveDirection, groundNormal);
+    }
+
+    private void ApplyStepAssistForTread(MovingTreadComponent? tread, Vector3 moveDirection, Vector3 groundNormal)
+    {
+      if (!tread || !tread!.CenterObj) return;
+
+      var center = tread.CenterObj.transform.position;
+      var extents = tread.localBounds.extents;
+      var bottom = center - groundNormal * extents.y;
+      // leading edge of the tread, measured along the drive direction.
+      var leading = bottom + moveDirection * Mathf.Max(extents.z, 0.5f);
+
+      var probeDistance = 0.6f + Mathf.Abs(currentForwardSpeed) * 0.1f;
+      var lowOrigin = leading - moveDirection * 0.3f + Vector3.up * 0.15f;
+      if (!TryGetBlockingHit(lowOrigin, moveDirection, probeDistance + 0.3f, out var lowHit)) return;
+
+      // gentle slopes are handled by the normal drive (slope compensation + uphill boost).
+      if (lowHit.normal.y > 0.9f) return;
+
+      // too tall: something blocks at the max step height too.
+      var highOrigin = lowOrigin + Vector3.up * stepAssistMaxHeight;
+      if (TryGetBlockingHit(highOrigin, moveDirection, probeDistance + 0.3f, out _)) return;
+
+      // stronger when nearly stuck, so it doesn't launch the vehicle over bumps it would roll over anyway.
+      var stuckFactor = Mathf.Lerp(1f, 0.4f, Mathf.Clamp01(Mathf.Abs(currentForwardSpeed) / 3f));
+      vehicleRootBody.AddForceAtPosition(Vector3.up * stepAssistLiftAcceleration * stuckFactor, leading, ForceMode.Acceleration);
+    }
+
     private void ApplyIdleSlopeHold(Vector3 planarVelocity, Vector3 groundNormal, Vector3 driveUp)
     {
       if (!vehicleRootBody) return;

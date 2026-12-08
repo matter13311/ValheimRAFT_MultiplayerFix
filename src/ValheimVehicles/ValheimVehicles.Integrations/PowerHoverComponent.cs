@@ -59,189 +59,190 @@ public class PowerHoverComponent : MonoBehaviour, Hoverable, Interactable
     LoggerProvider.LogDebug($"Found {eitrNearby} items in {_NearByContainers.Count} containers");
   }
 
-  public struct FuelToCommit
+  /// <summary>
+  /// Fork: fueling rewritten. Upstream sent the requested amount to the server, then removed the requested items
+  /// from the player once the server answered, whatever the server actually took (it clamped to free space and
+  /// lost the rest). Hold-E repeats and Shift presses stacked up overlapping requests that all counted the same
+  /// inventory, and pressing with no eitr still played the interact animation. Now: one request per generator at
+  /// a time, the server answers with the amount it accepted, and only that many items are removed.
+  /// </summary>
+  public static readonly Dictionary<string, int> PendingFuelPromisesResolutions = new();
+
+  private const string PendingResolutionValue = "pending";
+  private static readonly HashSet<string> PendingFuelCommitIds = new();
+
+  private string? _activeCommitId;
+  private float _lastHoldAddTime;
+  private float _lastMessageTime;
+  private const float HoldAddInterval = 0.3f;
+
+  /// <summary>
+  /// Called by the commit RPC with the amount of fuel the server accepted.
+  /// </summary>
+  public static void ResolveFuelCommit(string commitId, int acceptedAmount)
   {
-    public Container? container;
-    public Player? player;
-    public int pendingPlayerAmount;
-    public int pendingContainerAmount;
+    if (!PendingFuelCommitIds.Contains(commitId)) return;
+    PendingFuelPromisesResolutions[commitId] = acceptedAmount;
   }
 
-  public static readonly Dictionary<string, Coroutine> PendingFuelPromises = new();
-  public static readonly Dictionary<string, bool> PendingFuelPromisesResolutions = new();
-
-
-  public void ClearPendingFuelPromises(string pendingPromiseId)
+  private void ShowFuelMessage(string message, MessageHud.MessageType type = MessageHud.MessageType.Center)
   {
-    PendingFuelPromisesResolutions.Remove(pendingPromiseId);
-    PendingFuelPromisesResolutions.Remove(pendingPromiseId);
+    if (Player.m_localPlayer == null) return;
+    if (type == MessageHud.MessageType.Center && Time.time < _lastMessageTime + 1f) return;
+    _lastMessageTime = Time.time;
+    Player.m_localPlayer.Message(type, message);
   }
 
-  public IEnumerator WaitForFuelToCommit(List<FuelToCommit> fuelPromise, string pendingPromiseId, string addedMessage, PowerSourceData sourceData)
+  private int CountFuelInContainers()
+  {
+    if (!PowerSystemConfig.PowerSource_AllowNearbyFuelingWithEitr.Value) return 0;
+    var total = 0;
+    foreach (var container in _NearByContainers)
+    {
+      if (!container) continue;
+      var inventory = container.GetInventory();
+      if (inventory == null) continue;
+      total += inventory.CountItems(EitrInventoryItem_TokenId);
+    }
+    return total;
+  }
+
+  private int RemoveFuelItems(Player player, int amount)
+  {
+    var removed = 0;
+    var playerInventory = player ? player.GetInventory() : null;
+    if (playerInventory != null)
+    {
+      removed += ValheimContainerTracker.RemoveItemsByName(playerInventory, EitrInventoryItem_TokenId, amount);
+    }
+
+    if (removed < amount && PowerSystemConfig.PowerSource_AllowNearbyFuelingWithEitr.Value)
+    {
+      foreach (var container in _NearByContainers)
+      {
+        if (removed >= amount) break;
+        if (!container) continue;
+        var inventory = container.GetInventory();
+        if (inventory == null) continue;
+        removed += ValheimContainerTracker.RemoveItemsByName(inventory, EitrInventoryItem_TokenId, amount - removed);
+      }
+    }
+
+    return removed;
+  }
+
+  public IEnumerator WaitForFuelToCommit(Player player, string commitId, PowerSourceData sourceData)
   {
     var timer = DebugSafeTimer.StartNew();
-    while (timer.ElapsedMilliseconds < 10000f && PendingFuelPromisesResolutions.TryGetValue(pendingPromiseId, out var isPending) && isPending)
-      yield return null;
-    if (timer.ElapsedMilliseconds >= 10000f && PendingFuelPromisesResolutions[pendingPromiseId])
+    var acceptedAmount = -1;
+    while (timer.ElapsedMilliseconds < 10000f)
     {
-      ClearPendingFuelPromises(pendingPromiseId);
+      if (PendingFuelPromisesResolutions.TryGetValue(commitId, out var resolved) && resolved >= 0)
+      {
+        acceptedAmount = resolved;
+        break;
+      }
+      yield return null;
+    }
 
-      Player.m_localPlayer.Message(MessageHud.MessageType.TopLeft, ModTranslations.PowerSource_Message_FailedToAdd);
+    PendingFuelPromisesResolutions.Remove(commitId);
+    PendingFuelCommitIds.Remove(commitId);
+    if (_activeCommitId == commitId) _activeCommitId = null;
+
+    if (acceptedAmount < 0)
+    {
+      ShowFuelMessage(ModTranslations.PowerSource_Message_FailedToAdd, MessageHud.MessageType.TopLeft);
       yield break;
     }
 
-    foreach (var fuelToCommit in fuelPromise)
-    {
-      var container = fuelToCommit.container;
-      var player = fuelToCommit.player;
-      var pendingContainerAmount = fuelToCommit.pendingContainerAmount;
-      var pendingPlayerAmount = fuelToCommit.pendingPlayerAmount;
-      if (container != null)
-      {
-        ValheimContainerTracker.RemoveItemsByName(container.m_inventory, EitrInventoryItem_TokenId, pendingContainerAmount);
-      }
-      if (player != null && player.GetInventory() != null)
-      {
-        ValheimContainerTracker.RemoveItemsByName(player.m_inventory, EitrInventoryItem_TokenId, pendingPlayerAmount);
-      }
-    }
-
-    Player.m_localPlayer.Message(MessageHud.MessageType.TopLeft, addedMessage);
-    ClearPendingFuelPromises(pendingPromiseId);
-
     sourceData?.Load();
-  }
 
-  public bool GetFuelFromContainers(int playerFuelItems, ref int amountToAdd, out List<FuelToCommit> fuelCommits)
-  {
-    fuelCommits = new List<FuelToCommit>();
-
-    if (playerFuelItems >= amountToAdd || !PowerSystemConfig.PowerSource_AllowNearbyFuelingWithEitr.Value || _NearByContainers.Count <= 0) return false;
-
-    foreach (var nearByContainer in _NearByContainers)
+    if (acceptedAmount == 0)
     {
-      if (amountToAdd <= 0) break;
-      var inventory = nearByContainer.GetInventory();
-      if (inventory == null) continue;
-      var quantity = inventory.CountItems(EitrInventoryItem_TokenId);
-      if (quantity > 0)
-      {
-        var itemsToUse = Mathf.Min(quantity, amountToAdd);
-        amountToAdd -= itemsToUse;
-
-        fuelCommits.Add(new FuelToCommit
-        {
-          pendingContainerAmount = itemsToUse,
-          container = nearByContainer
-        });
-      }
+      ShowFuelMessage("Generator is full");
+      yield break;
     }
 
-    if (amountToAdd > 0)
+    var removed = player ? RemoveFuelItems(player, acceptedAmount) : 0;
+    if (removed < acceptedAmount)
     {
-      fuelCommits.Clear();
-      return false;
+      LoggerProvider.LogWarning($"[PowerHoverComponent] Server accepted {acceptedAmount} eitr but only {removed} could be removed from inventory.");
     }
 
-    return true;
-  }
-
-  public string GetMessageAboutFuel(int addedFromPlayer, int addedFromContainer)
-  {
-    var message = "";
-    if (addedFromContainer > 0)
-    {
-      message += $"{ModTranslations.PowerSource_Message_AddedFromContainer} ({addedFromContainer}) ({ModTranslations.PowerSource_FuelNameEitr})";
-    }
-
-    if (addedFromPlayer > 0)
-    {
-      message += $"{ModTranslations.PowerSource_Message_AddedFromPlayer} ({addedFromPlayer}) \n({ModTranslations.PowerSource_FuelNameEitr})";
-    }
-
-    return message;
+    var fuelText = sourceData != null ? $" (fuel {MathUtils.RoundToHundredth(sourceData.Fuel)}/{sourceData.FuelCapacity})" : "";
+    ShowFuelMessage($"Added {acceptedAmount} Eitr{fuelText}", MessageHud.MessageType.TopLeft);
   }
 
   /// <summary>
-  /// We have to sync with server in order to not get a mismatch in data. This ensures the removal can happen after the server returns a response.
+  /// Sends one fuel request to the server. Returns false (no interact animation) if nothing can be added.
   /// </summary>
-  /// <param name="user"></param>
-  /// <param name="amountToAdd"></param>
-  /// <param name="canRemove"></param>
-  /// <returns></returns>
-  public bool TryAddFuel(Humanoid user, int amountToAdd, bool canRemove = false)
+  public bool TryAddFuel(Humanoid user, int amountToAdd)
   {
-    if (PowerSystemConfig.PowerSource_AllowNearbyFuelingWithEitr.Value && Time.fixedTime > _lastSearchTime + _NearbyChestSearchDebounce)
-    {
-      _lastSearchTime = Time.fixedTime;
-      UpdateNearbyChests();
-    }
-    var message = "";
-    var originalAmountToAddForPlayer = amountToAdd;
     if (!user.IsPlayer()) return false;
     var player = user.GetComponent<Player>();
+    if (!player || _powerSourceComponent == null) return false;
 
-    List<FuelToCommit> fuelCommits = new();
-    var fuelCommitId = Guid.NewGuid().ToString();
+    // still waiting on the server for the previous request: ignore quietly.
+    if (_activeCommitId != null) return false;
+
+    if (PowerSystemConfig.PowerSource_AllowNearbyFuelingWithEitr.Value && Time.time > _lastSearchTime + _NearbyChestSearchDebounce)
+    {
+      _lastSearchTime = Time.time;
+      UpdateNearbyChests();
+    }
 
     var playerInventory = player.GetInventory();
-    var playerFuelItems = playerInventory.CountItemsByName([EitrInventoryItem_TokenId]);
-
-    var currentRemainingAmount = amountToAdd - playerFuelItems;
-    var containerCommitAmount = currentRemainingAmount;
-
-    var containerFuelItems = GetFuelFromContainers(playerFuelItems, ref currentRemainingAmount, out var containerFuelToCommit);
-
-    if (!containerFuelItems && currentRemainingAmount > 0)
+    var available = playerInventory != null ? playerInventory.CountItems(EitrInventoryItem_TokenId) : 0;
+    available += CountFuelInContainers();
+    if (available <= 0)
     {
+      ShowFuelMessage("You have no Eitr");
       return false;
     }
 
-    var addedMessage = GetMessageAboutFuel(Mathf.Min(playerFuelItems, originalAmountToAddForPlayer), containerCommitAmount);
-    // todo translate this.
-
-    fuelCommits.AddRange(containerFuelToCommit);
-    fuelCommits.Add(new FuelToCommit
+    var data = _powerSourceComponent.Data;
+    var freeSpace = Mathf.FloorToInt(data.FuelCapacity - data.Fuel - data.PendingFuel);
+    if (freeSpace <= 0)
     {
-      pendingPlayerAmount = Mathf.Min(playerFuelItems, amountToAdd),
-      player = player
-    });
+      ShowFuelMessage("Generator is full");
+      return false;
+    }
+
+    var amount = Mathf.Min(amountToAdd, available, freeSpace);
+    if (amount <= 0) return false;
 
     var netView = GetComponent<ZNetView>();
-    if (!netView) return false;
+    if (!netView || netView.GetZDO() == null) return false;
 
-    // fuel promise in-order to update fuel without causing upstream desync which deletes the fuel.
-    PendingFuelPromisesResolutions[fuelCommitId] = true;
-    PendingFuelPromises[fuelCommitId] = StartCoroutine(WaitForFuelToCommit(fuelCommits, fuelCommitId, addedMessage, _powerSourceComponent.Data));
-    PowerSystemRPC.Request_AddFuelToSource(netView.GetZDO().m_uid, amountToAdd, fuelCommitId);
-
+    var commitId = Guid.NewGuid().ToString();
+    _activeCommitId = commitId;
+    PendingFuelCommitIds.Add(commitId);
+    PendingFuelPromisesResolutions[commitId] = -1;
+    StartCoroutine(WaitForFuelToCommit(player, commitId, data));
+    PowerSystemRPC.Request_AddFuelToSource(netView.GetZDO().m_uid, amount, commitId);
     return true;
   }
 
   public bool PowerSourceInteract(Humanoid user, bool hold, bool alt)
   {
     if (!HasPowerSource) return false;
-    if (!alt)
+
+    // Holding E keeps adding one at a time (throttled). Shift+E adds up to 10 per press, not on hold repeats.
+    if (hold)
     {
-      TryAddFuel(user, AddOneCount);
-      return true;
+      if (alt) return false;
+      if (Time.time < _lastHoldAddTime + HoldAddInterval) return false;
+      _lastHoldAddTime = Time.time;
+      return TryAddFuel(user, AddOneCount);
     }
 
-    if (alt)
-    {
-      TryAddFuel(user, AddManyCount);
-      return true;
-    }
-
-    return false;
+    _lastHoldAddTime = Time.time;
+    return TryAddFuel(user, alt ? AddManyCount : AddOneCount);
   }
 
   public bool Interact(Humanoid user, bool hold, bool alt)
   {
-    if (PowerSourceInteract(user, hold, alt))
-      return true;
-
-    return false;
+    return PowerSourceInteract(user, hold, alt);
   }
 
   public bool UseItem(Humanoid user, ItemDrop.ItemData item)

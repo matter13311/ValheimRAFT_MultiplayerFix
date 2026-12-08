@@ -120,7 +120,15 @@
           throw new ArgumentOutOfRangeException(nameof(newState), newState, null);
       }
 
-      if (MovementController != null && MovementController.m_nview.IsOwner())
+      // Only report states this anchor reached by itself: a finished drop (Lowering -> Anchored) or a finished reel
+      // (Reeling -> Recovered). Every other state came from the vehicle (whose ZDO is the source of truth) or from
+      // this piece's own startup (Idle when it is added before the vehicle read its ZDO, Recovered in Start).
+      // Sending those back overwrote the saved Anchored state on every load, so anchored ships drifted after relog.
+      var isFinishedDrop = previousState == AnchorState.Lowering && newState == AnchorState.Anchored;
+      var isFinishedReel = previousState == AnchorState.Reeling && newState == AnchorState.Recovered;
+      if (!isFinishedDrop && !isFinishedReel) return;
+
+      if (MovementController != null && MovementController.m_nview != null && MovementController.m_nview.IsOwner())
         MovementController.SendSetAnchor(newState);
     }
   }

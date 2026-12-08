@@ -73,6 +73,57 @@ public class PrefabRecipeConfig : BepInExBaseConfig<PrefabRecipeConfig>
       ]
     },
     {
+      // Crewed Ballista (fork). Vanilla ballista parts, but no Black Metal so it can be tested before Mistlands.
+      PrefabNames.CrewedBallista, [
+        new RequirementConfig { Amount = 10, Item = "FineWood", Recover = true },
+        new RequirementConfig { Amount = 4, Item = "Bronze", Recover = true },
+        new RequirementConfig { Amount = 4, Item = "Iron", Recover = true },
+        new RequirementConfig { Amount = 2, Item = "Chain", Recover = true }
+      ]
+    },
+    {
+      // Crewed Cannon (fork): a bit more than the fixed cannon (Bronze 4, Wood 6) for the turning carriage.
+      PrefabNames.CrewedCannon, [
+        new RequirementConfig { Amount = 6, Item = "Bronze", Recover = true },
+        new RequirementConfig { Amount = 8, Item = "Wood", Recover = true },
+        new RequirementConfig { Amount = 1, Item = "Chain", Recover = true }
+      ]
+    },
+    {
+      // Crewed Twin Cannon (fork): 2 barrels, mid game (iron).
+      PrefabNames.CrewedCannonTwin, [
+        new RequirementConfig { Amount = 12, Item = "Bronze", Recover = true },
+        new RequirementConfig { Amount = 8, Item = "Iron", Recover = true },
+        new RequirementConfig { Amount = 10, Item = "FineWood", Recover = true },
+        new RequirementConfig { Amount = 2, Item = "Chain", Recover = true }
+      ]
+    },
+    {
+      // Crewed Quad Cannon (fork): 4 barrels, late game (black metal).
+      PrefabNames.CrewedCannonQuad, [
+        new RequirementConfig { Amount = 15, Item = "BlackMetal", Recover = true },
+        new RequirementConfig { Amount = 15, Item = "Iron", Recover = true },
+        new RequirementConfig { Amount = 10, Item = "YggdrasilWood", Recover = true },
+        new RequirementConfig { Amount = 4, Item = "Chain", Recover = true }
+      ]
+    },
+    {
+      // Repeater Ballista (fork): rapid fire, so late game (Mistlands) and expensive.
+      PrefabNames.RepeaterBallista, [
+        new RequirementConfig { Amount = 10, Item = "BlackMetal", Recover = true },
+        new RequirementConfig { Amount = 10, Item = "YggdrasilWood", Recover = true },
+        new RequirementConfig { Amount = 4, Item = "MechanicalSpring", Recover = true },
+        new RequirementConfig { Amount = 6, Item = "Iron", Recover = true }
+      ]
+    },
+    {
+      // Repeater Bolts: 50 per craft at the forge (ItemConfig.Amount).
+      PrefabNames.RepeaterBolt, [
+        new RequirementConfig { Amount = 2, Item = "Wood", Recover = false },
+        new RequirementConfig { Amount = 1, Item = "Iron", Recover = false }
+      ]
+    },
+    {
       PrefabNames.CannonControlCenter, [
         new RequirementConfig
         {

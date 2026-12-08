@@ -1,5 +1,101 @@
 # Changelog
 
+## 1.2.2
+
+Land vehicles, levers, swivels and power. **Everyone on the server should update to 1.2.2.**
+
+- Land vehicles now really need power: put a charged battery (Eitr storage) on the vehicle. Before, the power
+  check never blocked, so land vehicles ran without a battery. Driving drains the battery (Half and Full speed
+  use more). With no power the vehicle holds its brake. `LandVehicle_DoNotRequirePower` turns this off.
+- Fix land vehicles not moving for a player who isn't the host: the brake was only released on the computer of
+  the player who pressed the brake key, so the vehicle stayed braked when another player's game ran its physics.
+  The brake now always follows the Braking/Idle state shown at the wheel.
+- The player at the wheel now runs the land vehicle's physics, so steering, speed and brake respond to the driver
+  directly instead of going through the host.
+- Fix braked or stopped land vehicles sliding and turning by themselves. Braking now stops the vehicle within
+  about a second, ignores the steering wheel, and holds it in place on slopes.
+- Land vehicles climb much better: stronger drive (`LandVehicle_DriveAcceleration`, default 12, was 6), and
+  treads are lifted over ledges and bumps up to 1 m while driving into them (`LandVehicle_StepAssistHeight`,
+  `LandVehicle_StepAssistStrength`). The vehicle also no longer counts as airborne (no drive) on uneven ground.
+- Levers: a new lever links to the nearest swivel within 8 m and controls it (press E to move it; no menu
+  needed). With no swivel nearby it does nothing until you press it next to one or pick an action with Shift+E.
+  Before, every new lever was stuck on "Edit Menu", which opened the vehicle debug commands menu. The lever's
+  hover text shows which swivel it is linked to and how far away it is.
+- Power fixes:
+  - Generators burned eitr nonstop: a battery could never count as full, so the generator kept "charging" it
+    and threw the energy away. Generators now stop once the batteries are full.
+  - Adding eitr: only what the generator actually took is removed from your inventory (Shift+E used to take 10
+    even when the generator had room for less, and stacked requests lost eitr). The fuel shows up right away,
+    with a "Added N Eitr (fuel x/100)" message. Holding E adds one every 0.3 s. With no eitr you get "You have no
+    Eitr" and no add animation; a full generator says so.
+  - Swivels (and other power users) on a ship could stay on "Power Required" next to a charged battery: pieces
+    join a power network before they are moved onto the ship, and networks were only rebuilt when a power piece
+    was added or removed. Networks are now rebuilt when power pieces move, and every player computes the same
+    network ids. All power pieces on the same vehicle now share one network, so a battery anywhere on a big
+    ship powers its swivels (before, they had to be within 8 m of each other).
+  - Changing `PowerStorageCapacity` filled every battery for free; it now changes the capacity.
+- Swivel guide lines while the swivel settings panel is open: X (red), Y (green) and Z (blue) arrows at the
+  swivel, and a preview of where it goes: for Move, the path and a box where the pieces stop; for Rotate, the
+  turn arcs and a box showing the end position. The panel's X/Y/Z labels use the same colors. While a toggle
+  switch's settings are open, the selected swivel gets a cyan box, an arrow above it and a line from the switch.
+- Multiplayer: pressing a switch made the server (host) take ownership of the swivel, and only the swivel's owner
+  keeps its position in sync. The host no longer takes swivels over, and when someone takes the wheel, every
+  piece of that ship (including swivels and pieces built on swivels) now goes to the new driver.
+- The vehicle commands and vehicle config menus now free the mouse so their buttons can be clicked, close with
+  Escape, and their Show/Hide button shows the right label.
+- Swivel (hold Shift+E) and lever (Shift+E) settings panels open on screen instead of mostly off it, free the
+  mouse while open, close with Escape and save unsaved changes when closed. Opening a lever's panel no longer
+  changes or clears the swivel it is linked to.
+
+## 1.2.1
+
+Fixes and tuning. **Everyone on the server should update to 1.2.1.**
+
+- Powder barrels are much less fragile:
+  - 400 health instead of 250, and a barrel only explodes once it is down to 20% health (it was 75%, so almost
+    any hit set it off).
+  - Smaller and weaker blast: 3.5 m instead of 5 m, about 35 damage at the center and less toward the edge,
+    and each object is hit once (pieces used to be hit once per collider).
+  - Settings are in the `PrefabConfig: PowderBarrel` config section.
+- Walls, floors and hull pieces now block explosions. Powder barrel blasts and monster area attacks no longer
+  damage barrels and ship pieces behind a wall. `ExplosionsBlockedByWalls` turns this off.
+- The camera can zoom out to 30 m while steering a vehicle (`VehicleSteeringCameraMaxDistance` in the
+  `Camera Zoom` section, 0 for the normal limit).
+- Fix ships turning the opposite way when the wheel is held at full left or right. Ships also keep some speed
+  at full lock instead of stalling.
+- Fix rope ladders sometimes being very short or invisible. They now reach the water or the ground reliably.
+  While flying and not anchored they still only reach the bottom of the hull.
+- Crewed weapons: the camera no longer goes behind a ceiling or wall when aiming down; it stops in front of it.
+
+## 1.2.0
+
+New crewed ship weapons and an anchor fix. **Everyone on the server needs 1.2.0.**
+
+- New: **crewed weapons** (vehicle hammer). Press E to man one: aim with the mouse, Attack fires, hold Block to
+  zoom, E again to leave. Ammo comes from the gunner's inventory, and the gunner deals the damage.
+  - **Crewed Ballista**: fires wooden/black metal ballista missiles or crossbow bolts.
+    Recipe: 10 Fine Wood, 4 Bronze, 4 Iron, 2 Chain.
+  - **Crewed Cannon**: fires cannonballs (Shift+E switches solid/explosive) and needs a powder barrel nearby.
+    Recipe: 6 Bronze, 8 Wood, 1 Chain.
+  - **Crewed Twin Cannon** and **Crewed Quad Cannon**: 2 or 4 barrels fired one after another, one cannonball
+    per barrel, longer reload. Twin: 12 Bronze, 8 Iron, 10 Fine Wood, 2 Chain. Quad: 15 Black Metal, 15 Iron,
+    10 Yggdrasil Wood, 4 Chain.
+  - **Repeater Ballista**: hold Attack for rapid fire. Uses the new **Repeater Bolts** (50 per craft at the forge
+    for 2 Wood and 1 Iron). Recipe: 10 Black Metal, 10 Yggdrasil Wood, 4 Mechanical Spring, 6 Iron.
+  - Settings are in the `PrefabConfig: CrewedBallista`, `CrewedCannon`, `CrewedMultiCannon` and
+    `RepeaterBallista` config sections.
+- Fix anchored ships coming back un-anchored (and drifting) after logging out and back in. The anchor piece
+  overwrote the ship's saved anchor state while the ship was loading.
+- Fix logging out to the main menu after a cannonball had hit something: the world stayed loaded behind the
+  menu (black screen, errors every frame) until the game was closed.
+- Crewed weapons: a reload bar and countdown under the crosshair (not on the Repeater), the camera swings up
+  when aiming down, each barrel of the Twin/Quad Cannon aims at the crosshair, and the Repeater keeps its sound.
+- Fix crewed weapons disappearing for other players while a ship flies, which could also throw the gunner off.
+- A portal loading screen that never ends now finishes by itself after 20 seconds, and the game log names the
+  object that held it up.
+- Fix a "lastUsedWheelComponent was null" error for other players when someone takes the wheel, and those
+  players now also know who is steering.
+
 ## 1.1.4
 
 - Explosive cannonballs now make 5 per craft instead of 1 (same cost: 1 Black Metal, 1 Coal at the forge).

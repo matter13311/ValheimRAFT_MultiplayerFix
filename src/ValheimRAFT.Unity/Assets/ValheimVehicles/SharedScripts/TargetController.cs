@@ -1437,6 +1437,8 @@ namespace ValheimVehicles.SharedScripts
 
     public void AddCannon(CannonController controller)
     {
+      // Crewed cannons are aimed and fired by their gunner, not by group fire or auto-targeting.
+      if (controller.isCrewed) return;
       allCannonControllers.Add(controller);
       switch (controller.GetFiringMode())
       {
@@ -1455,6 +1457,7 @@ namespace ValheimVehicles.SharedScripts
 
     public void RemoveCannon(CannonController controller)
     {
+      if (controller.isCrewed) return;
       switch (controller.GetFiringMode())
       {
         case CannonFiringMode.Manual:

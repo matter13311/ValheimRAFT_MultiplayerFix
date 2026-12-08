@@ -1,4 +1,4 @@
-#region
+﻿#region
 
   using System;
   using System.Collections;
@@ -19,6 +19,7 @@
   using ValheimVehicles.Propulsion.Rudder;
   using ValheimVehicles.Shared.Constants;
   using ValheimVehicles.SharedScripts;
+  using ValheimVehicles.SharedScripts.PowerSystem;
   using ValheimVehicles.Structs;
   using ValheimVehicles.Controllers;
   using Zolantris.Shared;
@@ -346,6 +347,30 @@
       HaulingRopeComponent = isHauling ? ropeComponent : null;
     }
 
+    private float _lastDriverOwnershipClaimTime = -10f;
+
+    /// <summary>
+    /// Fork: the peer that owns the vehicle ZDO runs its physics. The wheel handoff gives the driver ownership, but
+    /// if it doesn't stick (handoff RPC lost, the game reassigning the ZDO, an old session) the host keeps
+    /// simulating and the driver's steering only reaches it by RPC. While the local player drives this land vehicle,
+    /// re-claim ownership of it and its pieces (at most once a second), with the same physics freeze as a handoff.
+    /// </summary>
+    private void EnsureDriverOwnsLandVehicle()
+    {
+      if (m_nview == null || !m_nview.IsValid() || m_nview.IsOwner()) return;
+      if (PiecesController == null || _isControlHandoffInProgress || IsTeleporting) return;
+      if (Time.time - _lastDriverOwnershipClaimTime < 1f) return;
+      _lastDriverOwnershipClaimTime = Time.time;
+
+      var sessionId = ZDOMan.GetSessionID();
+      LoggerProvider.LogInfo($"Land vehicle driver is not the owner (owner {m_nview.GetZDO().GetOwner()}), claiming ownership for {sessionId}.");
+
+      BeginControlHandoffPhysics();
+      PiecesController.UpdateOwnerSwitchTime();
+      PiecesController.ClaimOwnershipAllPieces(sessionId);
+      StartControlHandoffPhysicsRelease();
+    }
+
     public void UpdateAnchorCapabilities()
     {
       if (Manager == null || PiecesController == null) return;
@@ -371,6 +396,7 @@
           return;
         }
 
+        EnsureDriverOwnsLandVehicle();
         OnAnchorKeyPress();
         // UpdateBreakingControls();
         return;
@@ -579,11 +605,13 @@
     private bool CanRunPoweredVehicle()
     {
       if (!Manager.IsLandVehicle || PowerSystemConfig.LandVehicle_DoNotRequirePower.Value) return true;
-      return Manager.PowerConsumerData?.CanRunConsumerForDeltaTime(1f) ?? false;
+      // Fork: strict check, a land vehicle with no power network (no battery on board) can't run.
+      return Manager.PowerConsumerData?.CanRunLandVehicleForDeltaTime(1f) ?? false;
     }
 
     // allows messaging when power updates. It is unthrottled though.
-    private bool _hasPower = false;
+    // Fork: starts true so the low power message also shows the first time a vehicle has no power.
+    private bool _hasPower = true;
     private CoroutineHandle _parentSyncRoutine;
     private CoroutineHandle _rotationFixRoutine;
 
@@ -908,16 +936,14 @@
 
       if (PiecesController == null || PiecesController.m_pieces.Count < 1) return;
 
-      if (!CanRunPoweredVehicle())
+      // Fork: no early return without power. Returning here skipped all land physics, so an unpowered vehicle
+      // slid around freely. Now UpdateVehicleLandSpeed holds the brake while _hasPower is false.
+      var hasPower = CanRunPoweredVehicle();
+      if (!hasPower && _hasPower && PiecesController && PiecesController._steeringWheelPiece != null)
       {
-        if (_hasPower && PiecesController && PiecesController._steeringWheelPiece != null)
-        {
-          PiecesController._steeringWheelPiece.UpdateSteeringHoverMessage(ModTranslations.Power_NetworkInfo_NetworkLowPower);
-        }
-        _hasPower = false;
-        return;
+        PiecesController._steeringWheelPiece.UpdateSteeringHoverMessage(ModTranslations.Power_NetworkInfo_NetworkLowPower);
       }
-      _hasPower = true;
+      _hasPower = hasPower;
 
       if (_isControlHandoffInProgress)
       {
@@ -1234,6 +1260,13 @@
       {
         m_nview.GetZDO().Set(ZDOVars.s_forward, (int)vehicleSpeed);
         m_nview.GetZDO().Set(ZDOVars.s_rudder, m_rudderValue);
+
+        // Fork: the owner's land turn input was only set when RPC_Rudder arrived (every 0.2 s). Apply the rudder
+        // every tick; when the driver owns the vehicle this is their own wheel input with no delay.
+        if (LandMovementController != null)
+        {
+          LandMovementController.SetTurnInput(Mathf.Clamp(m_rudderValue, -1f, 1f));
+        }
       }
 
       // do not run other non-owner tasks in fixed update if we were the owner.
@@ -2211,22 +2244,65 @@
     {
       UpdateVehicleStats(VehiclePhysicsState.Land);
       if (LandMovementController == null) return;
-      if (UpdateAnchorVelocity())
+
+      // Fork: the brake is derived every tick from synced state (anchor = "Braking" at the wheel, nobody on board,
+      // no power). It used to be a local flag that only the player pressing the anchor key released, so when
+      // another peer ran the physics the vehicle stayed braked no matter what the driver toggled.
+      var isHeldByAnchor = UpdateAnchorVelocity();
+      var shouldBrake = isHeldByAnchor || !_hasPower;
+      if (LandMovementController.IsBraking != shouldBrake)
       {
-        if (!LandMovementController.IsBraking)
-        {
-          LandMovementController.SetBrake(true);
-        }
+        LandMovementController.SetBrake(shouldBrake);
       }
 
       var isOwner = m_nview.IsOwner();
-      if (!isOwner) return;
+      if (!isOwner)
+      {
+        // forces a demand write when this peer becomes the owner again.
+        _lastLandPowerIntensity = PowerIntensityLevel.None;
+        return;
+      }
+
+      UpdateLandVehiclePowerDemand(shouldBrake);
 
       if (shouldUpdateLandInputs)
       {
         UpdateLandVehicleStatsIfNecessary();
         LandMovementController.VehicleMovementFixedUpdateOwnerClient();
       }
+    }
+
+    private bool _lastLandPowerDemand;
+    private PowerIntensityLevel _lastLandPowerIntensity = PowerIntensityLevel.None;
+
+    /// <summary>
+    /// Fork: the land vehicle never told the power network it was running, so it never drained the battery.
+    /// The physics owner (the driver) now writes the demand to the vehicle ZDO when it changes; the server's
+    /// power simulation loads it from there.
+    /// </summary>
+    private void UpdateLandVehiclePowerDemand(bool isBraking)
+    {
+      var data = Manager != null ? Manager.PowerConsumerData : null;
+      if (data == null) return;
+
+      var isDemanding = !PowerSystemConfig.LandVehicle_DoNotRequirePower.Value &&
+                        !isBraking &&
+                        vehicleSpeed != Ship.Speed.Stop;
+
+      var intensity = vehicleSpeed switch
+      {
+        Ship.Speed.Half => PowerIntensityLevel.Medium,
+        Ship.Speed.Full => PowerIntensityLevel.High,
+        _ => PowerIntensityLevel.Low
+      };
+
+      if (isDemanding == _lastLandPowerDemand && intensity == _lastLandPowerIntensity) return;
+      _lastLandPowerDemand = isDemanding;
+      _lastLandPowerIntensity = intensity;
+
+      data.SetDemandState(isDemanding);
+      data.SetPowerIntensity(intensity);
+      data.Save();
     }
 
     public void UpdateLandVehicleStatsIfNecessary()
@@ -3628,7 +3704,9 @@
       // Desired yaw rate (rad/s). Flip when going backwards.
       const float maxYawRate = 2.0f; // target spin rate cap
       var speedFactor = 0.2f + 0.8f * Mathf.Clamp01(Mathf.Abs(vFwd) / 5f);
-      var dir = vFwd >= 0f ? 1f : -1f;
+      // Turn direction follows the throttle gear, not the sign of the forward speed. At full lock the
+      // ship slows to ~0 and drifts slightly backwards; using the speed sign flipped the turn there.
+      var dir = VehicleSpeed == Ship.Speed.Back ? -1f : 1f;
       var desiredYaw = _rudderSmoothed * maxYawRate * speedFactor * dir;
 
       // Current yaw rate
@@ -3707,7 +3785,8 @@
       var steerSpeed = Mathf.Max(rudderForce, 1f);
 
       // Base forward push scales down as rudder deflects
-      var steerForce = forward * (m_backwardForce * steerSpeed * (1f - Mathf.Abs(m_rudderValue)));
+      // keep 30% of the forward push at full lock so the ship keeps carving instead of stalling.
+      var steerForce = forward * (m_backwardForce * steerSpeed * (1f - 0.7f * Mathf.Abs(m_rudderValue)));
 
       // Reverse flips sign
       var directionMultiplier = VehicleSpeed != Ship.Speed.Back ? 1 : -1;
@@ -4989,42 +5068,45 @@
        */
       StartControlHandoffPhysicsRelease();
 
-      // TODO swap away from lastUsedWheelComponent and use VehiclePiecesController to get the wheel component of the vehicle. Otherwise this might be inaccurate if there was a race-condition with multiple vehicles.
-      if (lastUsedWheelComponent == null)
-      {
-        LoggerProvider.LogError("lastUsedWheelComponent was null on VehicleMovementController. This should not happen");
-        return;
-      }
-
-      var attachTransform = lastUsedWheelComponent.AttachPoint;
-
-      if (attachTransform == null) return;
-
-      if (isLocalPlayer)
-      {
-        targetPlayer.StartDoodadControl(lastUsedWheelComponent);
-      }
-
-      targetPlayer.AttachStart(
-        attachTransform,
-        lastUsedWheelComponent.gameObject,
-        true,
-        false,
-        true,
-        m_attachAnimation,
-        detachOffset);
-
+      // Fork: every peer runs this handoff, but lastUsedWheelComponent is only set when the LOCAL player uses a
+      // wheel, so on the other peers it was null ("This should not happen" error) and the driver was never marked
+      // as controlling there. Mark them first, fall back to the vehicle's own wheel, and only attach the local
+      // player (the driver's own client attaches itself; the attach syncs to others like vanilla).
       if (OnboardController)
       {
         OnboardController.SetControlling(targetPlayerId, true);
       }
 
-      if (Manager != null &&
-          lastUsedWheelComponent.wheelTransform != null)
+      var wheel = lastUsedWheelComponent != null
+        ? lastUsedWheelComponent
+        : PiecesController != null ? PiecesController._steeringWheelPiece : null;
+      if (wheel == null)
       {
-        Manager.m_controlGuiPos =
-          lastUsedWheelComponent.wheelTransform;
+        LoggerProvider.LogDebug("OnControlsHandOff: no steering wheel found for this vehicle on this client.");
+        return;
       }
+
+      if (Manager != null && wheel.wheelTransform != null)
+      {
+        Manager.m_controlGuiPos = wheel.wheelTransform;
+      }
+
+      if (!isLocalPlayer) return;
+
+      var attachTransform = wheel.AttachPoint;
+
+      if (attachTransform == null) return;
+
+      targetPlayer.StartDoodadControl(wheel);
+
+      targetPlayer.AttachStart(
+        attachTransform,
+        wheel.gameObject,
+        true,
+        false,
+        true,
+        m_attachAnimation,
+        detachOffset);
     }
 
     private void EjectPreviousPlayerFromControls(Player? player)

@@ -137,9 +137,12 @@
         return false;
       }
 
-      if (VehiclePiecesController.VehicleParentIdCache.TryGetValue(zdo, out var cachedParentPersistentId))
+      // Fork: only trust a cached parent that is still active. A cached "no parent" can be stale: ZDO objects are
+      // pooled and reused, and a piece's parent id can arrive after the first check. Re-reading is two lookups.
+      if (VehiclePiecesController.VehicleParentIdCache.TryGetValue(zdo, out var cachedParentPersistentId) &&
+          cachedParentPersistentId != 0 && IsVehicleParentActive(cachedParentPersistentId))
       {
-        return IsVehicleParentActive(cachedParentPersistentId);
+        return true;
       }
 
       var parentPersistentId = zdo.GetInt(VehicleZdoVars.MBParentId, 0);

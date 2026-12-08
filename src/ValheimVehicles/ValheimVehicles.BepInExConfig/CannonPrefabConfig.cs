@@ -1,4 +1,4 @@
-using BepInEx.Configuration;
+﻿using BepInEx.Configuration;
 using Jotunn.Managers;
 using UnityEngine;
 using ValheimVehicles.Helpers;
@@ -40,6 +40,36 @@ public class CannonPrefabConfig : BepInExBaseConfig<CannonPrefabConfig>
   public static ConfigEntry<float> CannonAimMaxYRotation = null!;
   public static ConfigEntry<float> Cannon_FireVelocity = null!;
 
+  // Crewed Ballista (fork)
+  public static ConfigEntry<float> CrewedBallista_ReloadTime = null!;
+  public static ConfigEntry<float> CrewedBallista_TurnSpeed = null!;
+  public static ConfigEntry<float> CrewedBallista_MaxYaw = null!;
+  public static ConfigEntry<float> CrewedBallista_MaxPitchUp = null!;
+  public static ConfigEntry<float> CrewedBallista_MaxPitchDown = null!;
+  public static ConfigEntry<string> CrewedBallista_AmmoTypes = null!;
+  public static ConfigEntry<float> CrewedBallista_BoltSpeed = null!;
+  public static ConfigEntry<float> CrewedBallista_CameraHeight = null!;
+  public static ConfigEntry<bool> CrewedBallista_FixedCamera = null!;
+  public static ConfigEntry<float> CrewedBallista_SpreadMultiplier = null!;
+
+  // Crewed Cannon (fork)
+  public static ConfigEntry<float> CrewedCannon_TurnSpeed = null!;
+  public static ConfigEntry<float> CrewedCannon_MaxYaw = null!;
+  public static ConfigEntry<float> CrewedCannon_MaxPitchUp = null!;
+  public static ConfigEntry<float> CrewedCannon_MaxPitchDown = null!;
+  public static ConfigEntry<float> CrewedCannon_SpreadMultiplier = null!;
+
+  // Twin / Quad crewed cannons (fork)
+  public static ConfigEntry<float> CrewedMultiCannon_BarrelInterval = null!;
+  public static ConfigEntry<float> CrewedMultiCannon_ReloadPerExtraBarrel = null!;
+
+  // Repeater Ballista (fork)
+  public static ConfigEntry<float> Repeater_ShotsPerSecond = null!;
+  public static ConfigEntry<float> Repeater_Damage = null!;
+  public static ConfigEntry<float> Repeater_Range = null!;
+  public static ConfigEntry<float> Repeater_SpreadDegrees = null!;
+  public static ConfigEntry<float> Repeater_TurnSpeed = null!;
+
   // cannon control center
   public static ConfigEntry<float> CannonControlCenter_DiscoveryRadius = null!;
   public static ConfigEntry<float> CannonControlCenter_CannonTiltAdjustSpeed = null!;
@@ -50,6 +80,10 @@ public class CannonPrefabConfig : BepInExBaseConfig<CannonPrefabConfig>
 
   public static ConfigEntry<float> CannonBarrelAimMaxTiltRotation = null!;
   public static ConfigEntry<float> PowderBarrelExplosiveChainDelay = null!;
+  public static ConfigEntry<float> PowderBarrelExplosionRadius = null!;
+  public static ConfigEntry<float> PowderBarrelExplosionDamage = null!;
+  public static ConfigEntry<float> PowderBarrelExplodeAtHealthPercent = null!;
+  public static ConfigEntry<bool> ExplosionsBlockedByWalls = null!;
   public static ConfigEntry<float> CannonBarrelAimMinTiltRotation = null!;
   public static ConfigEntry<Vector3> CannonAutoTargetVehicleProtectionRange = null!;
   public static ConfigEntry<float> CannonPlayerProtectionRangeRadius = null!;
@@ -224,6 +258,24 @@ public class CannonPrefabConfig : BepInExBaseConfig<CannonPrefabConfig>
     {
       PowderBarrel.BarrelExplosionChainDelay = PowderBarrelExplosiveChainDelay.Value;
     };
+
+    PowderBarrelExplosionRadius = config.BindUnique(PowderBarrelSection, "ExplosionRadius", 3.5f, ConfigHelpers.CreateConfigDescription("How far a powder barrel explosion reaches, in meters. The original value was 5.", true, false, new AcceptableValueRange<float>(1f, 8f)));
+    PowderBarrelExplosionDamage = config.BindUnique(PowderBarrelSection, "ExplosionDamage", 35f, ConfigHelpers.CreateConfigDescription("Damage of a powder barrel explosion at its center. It falls off to 40% at the edge. The original was about 75.", true, false, new AcceptableValueRange<float>(0f, 300f)));
+    PowderBarrelExplodeAtHealthPercent = config.BindUnique(PowderBarrelSection, "ExplodeAtHealthPercent", 0.2f, ConfigHelpers.CreateConfigDescription("A powder barrel explodes once its health drops to this fraction. The original was 0.75, which meant almost any hit set it off.", true, false, new AcceptableValueRange<float>(0f, 1f)));
+    ExplosionsBlockedByWalls = config.BindUnique(PowderBarrelSection, "ExplosionsBlockedByWalls", true, ConfigHelpers.CreateConfigDescription("Walls, floors and hull pieces block explosions (powder barrels and monster area attacks), so pieces behind a wall are not damaged.", true, false));
+
+    void ApplyBarrel()
+    {
+      PowderBarrel.ExplosionRadius = PowderBarrelExplosionRadius.Value;
+      PowderBarrel.ExplosionDamage = PowderBarrelExplosionDamage.Value;
+      PowderBarrel.ExplodeAtHealthPercent = PowderBarrelExplodeAtHealthPercent.Value;
+      PowderBarrel.ExplosionsBlockedByWalls = ExplosionsBlockedByWalls.Value;
+    }
+    ApplyBarrel();
+    PowderBarrelExplosionRadius.SettingChanged += (_, _) => ApplyBarrel();
+    PowderBarrelExplosionDamage.SettingChanged += (_, _) => ApplyBarrel();
+    PowderBarrelExplodeAtHealthPercent.SettingChanged += (_, _) => ApplyBarrel();
+    ExplosionsBlockedByWalls.SettingChanged += (_, _) => ApplyBarrel();
   }
 
   public static void OnCannonballItemChange()
@@ -293,9 +345,61 @@ public class CannonPrefabConfig : BepInExBaseConfig<CannonPrefabConfig>
 
   public static string PrefabSection = "Prefabs";
 
+  private const string CrewedBallistaSection = "PrefabConfig: CrewedBallista";
+
+  public void SetupCrewedBallista(ConfigFile config)
+  {
+    CrewedBallista_ReloadTime = config.BindUnique(CrewedBallistaSection, "CrewedBallista_ReloadTime", 3f, ConfigHelpers.CreateConfigDescription("Seconds between shots of the Crewed Ballista.", true, false, new AcceptableValueRange<float>(0.2f, 30f)));
+    CrewedBallista_TurnSpeed = config.BindUnique(CrewedBallistaSection, "CrewedBallista_TurnSpeed", 120f, ConfigHelpers.CreateConfigDescription("How fast the Crewed Ballista turns toward where the gunner looks, in degrees per second.", true, false, new AcceptableValueRange<float>(10f, 720f)));
+    CrewedBallista_MaxYaw = config.BindUnique(CrewedBallistaSection, "CrewedBallista_MaxYaw", 180f, ConfigHelpers.CreateConfigDescription("How far the Crewed Ballista can turn left or right from where it was placed facing, in degrees. 180 = all the way around.", true, false, new AcceptableValueRange<float>(10f, 180f)));
+    CrewedBallista_MaxPitchUp = config.BindUnique(CrewedBallistaSection, "CrewedBallista_MaxPitchUp", 40f, ConfigHelpers.CreateConfigDescription("How far the Crewed Ballista can aim up, in degrees.", true, false, new AcceptableValueRange<float>(0f, 80f)));
+    CrewedBallista_MaxPitchDown = config.BindUnique(CrewedBallistaSection, "CrewedBallista_MaxPitchDown", 30f, ConfigHelpers.CreateConfigDescription("How far the Crewed Ballista can aim down, in degrees.", true, false, new AcceptableValueRange<float>(0f, 80f)));
+    CrewedBallista_AmmoTypes = config.BindUnique(CrewedBallistaSection, "CrewedBallista_AmmoTypes", "$ammo_turretbolt,$ammo_bolts", ConfigHelpers.CreateConfigDescription("Comma-separated ammo types the Crewed Ballista accepts from the gunner's inventory. $ammo_turretbolt = wooden and black metal missiles, $ammo_bolts = crossbow bolts, $ammo_arrows = arrows.", true, false));
+    CrewedBallista_BoltSpeed = config.BindUnique(CrewedBallistaSection, "CrewedBallista_BoltSpeed", 120f, ConfigHelpers.CreateConfigDescription("Launch speed (m/s) for ammo that has no speed of its own, such as crossbow bolts and arrows (in vanilla the weapon gives them their speed). Ballista missiles use their own speed.", true, false, new AcceptableValueRange<float>(20f, 400f)));
+    CrewedBallista_SpreadMultiplier = config.BindUnique(CrewedBallistaSection, "CrewedBallista_SpreadMultiplier", 0f, ConfigHelpers.CreateConfigDescription("Random spread of Crewed Ballista shots, as a multiple of the ammo's own vanilla spread. 0 = every shot lands on the crosshair, 1 = vanilla ballista spread.", true, false, new AcceptableValueRange<float>(0f, 2f)));
+    CrewedBallista_FixedCamera = config.BindUnique(CrewedBallistaSection, "CrewedBallista_FixedCamera", true, ConfigHelpers.CreateConfigDescription("Used by the Crewed Ballista and Crewed Cannon. true: the gunner's camera sits fixed above the weapon and the mouse turns it (ship walls can't get in the way). false: the normal orbiting camera, raised above the ballista, with zoom. Takes effect the next time you man it.", false, false));
+    CrewedBallista_CameraHeight = config.BindUnique(CrewedBallistaSection, "CrewedBallista_CameraHeight", 0.8f, ConfigHelpers.CreateConfigDescription("How far above the top of the Crewed Ballista or Crewed Cannon the gunner's camera sits, in meters.", false, false, new AcceptableValueRange<float>(0f, 5f)));
+  }
+
+  private const string CrewedCannonSection = "PrefabConfig: CrewedCannon";
+
+  public void SetupCrewedCannon(ConfigFile config)
+  {
+    CrewedCannon_TurnSpeed = config.BindUnique(CrewedCannonSection, "CrewedCannon_TurnSpeed", 60f, ConfigHelpers.CreateConfigDescription("How fast the Crewed Cannon turns toward where the gunner looks, in degrees per second.", true, false, new AcceptableValueRange<float>(10f, 360f)));
+    CrewedCannon_MaxYaw = config.BindUnique(CrewedCannonSection, "CrewedCannon_MaxYaw", 45f, ConfigHelpers.CreateConfigDescription("How far the Crewed Cannon can turn left or right from where it was placed facing, in degrees. 180 = all the way around.", true, false, new AcceptableValueRange<float>(5f, 180f)));
+    CrewedCannon_MaxPitchUp = config.BindUnique(CrewedCannonSection, "CrewedCannon_MaxPitchUp", 20f, ConfigHelpers.CreateConfigDescription("How far the Crewed Cannon can aim up, in degrees.", true, false, new AcceptableValueRange<float>(0f, 60f)));
+    CrewedCannon_MaxPitchDown = config.BindUnique(CrewedCannonSection, "CrewedCannon_MaxPitchDown", 30f, ConfigHelpers.CreateConfigDescription("How far the Crewed Cannon can aim down, in degrees.", true, false, new AcceptableValueRange<float>(0f, 60f)));
+    // The first prototype default (10) was too little to hit targets below the ship; move untouched configs up.
+    if (Mathf.Approximately(CrewedCannon_MaxPitchDown.Value, 10f)) CrewedCannon_MaxPitchDown.Value = 30f;
+    CrewedCannon_SpreadMultiplier = config.BindUnique(CrewedCannonSection, "CrewedCannon_SpreadMultiplier", 0f, ConfigHelpers.CreateConfigDescription("Random spread of Crewed Cannon shots, as a multiple of the normal cannon spread. 0 = every shot lands on the crosshair. Reload time is the normal cannon reload time (Cannon_ReloadTime).", true, false, new AcceptableValueRange<float>(0f, 2f)));
+  }
+
+  private const string RepeaterSection = "PrefabConfig: RepeaterBallista";
+
+  public void SetupRepeater(ConfigFile config)
+  {
+    Repeater_ShotsPerSecond = config.BindUnique(RepeaterSection, "Repeater_ShotsPerSecond", 6f, ConfigHelpers.CreateConfigDescription("Shots per second of the Repeater Ballista while Attack is held. Each shot uses one Repeater Bolt.", true, false, new AcceptableValueRange<float>(0.5f, 20f)));
+    Repeater_Damage = config.BindUnique(RepeaterSection, "Repeater_Damage", 18f, ConfigHelpers.CreateConfigDescription("Pierce damage of each Repeater Ballista shot.", true, false, new AcceptableValueRange<float>(1f, 500f)));
+    Repeater_Range = config.BindUnique(RepeaterSection, "Repeater_Range", 150f, ConfigHelpers.CreateConfigDescription("How far Repeater Ballista shots reach, in meters (instant hit, no drop).", true, false, new AcceptableValueRange<float>(20f, 400f)));
+    Repeater_SpreadDegrees = config.BindUnique(RepeaterSection, "Repeater_SpreadDegrees", 1f, ConfigHelpers.CreateConfigDescription("Random spread of Repeater Ballista shots, in degrees. 0 = every shot on the crosshair.", true, false, new AcceptableValueRange<float>(0f, 10f)));
+    Repeater_TurnSpeed = config.BindUnique(RepeaterSection, "Repeater_TurnSpeed", 150f, ConfigHelpers.CreateConfigDescription("How fast the Repeater Ballista turns toward where the gunner looks, in degrees per second. Turn and tilt limits are the Crewed Ballista's.", true, false, new AcceptableValueRange<float>(10f, 720f)));
+  }
+
+  private const string MultiCannonSection = "PrefabConfig: CrewedMultiCannon";
+
+  public void SetupCrewedMultiCannon(ConfigFile config)
+  {
+    CrewedMultiCannon_BarrelInterval = config.BindUnique(MultiCannonSection, "CrewedMultiCannon_BarrelInterval", 0.15f, ConfigHelpers.CreateConfigDescription("Seconds between barrels when the Crewed Twin/Quad Cannon fires. 0 = all barrels at once.", true, false, new AcceptableValueRange<float>(0f, 1f)));
+    CrewedMultiCannon_ReloadPerExtraBarrel = config.BindUnique(MultiCannonSection, "CrewedMultiCannon_ReloadPerExtraBarrel", 0.25f, ConfigHelpers.CreateConfigDescription("Extra reload time per extra barrel, as a fraction of the normal cannon reload. 0.25 = twin reloads 1.25x, quad 1.75x as long.", true, false, new AcceptableValueRange<float>(0f, 2f)));
+  }
+
   public override void OnBindConfig(ConfigFile config)
   {
+    SetupCrewedMultiCannon(config);
     SetupCannonPrefab(config);
+    SetupCrewedBallista(config);
+    SetupCrewedCannon(config);
+    SetupRepeater(config);
     SetupCannonHandheld(config);
     SetupCannonball(config);
     SetupPowderBarrel(config);

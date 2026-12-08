@@ -755,6 +755,12 @@
       LandMovementController.maxNeutralTurnRate = additionalTurnRate;
       LandMovementController.maxMovingTurnRate = additionalTurnRate / 2f;
 
+      // fork: climbing strength (config). Upstream was 6 / 4 with no step assist, and stalled on small bumps.
+      LandMovementController.maxForwardAcceleration = PhysicsConfig.LandVehicle_DriveAcceleration.Value;
+      LandMovementController.maxReverseAcceleration = PhysicsConfig.LandVehicle_DriveAcceleration.Value * 0.75f;
+      LandMovementController.stepAssistMaxHeight = PhysicsConfig.LandVehicle_StepAssistHeight.Value;
+      LandMovementController.stepAssistLiftAcceleration = PhysicsConfig.LandVehicle_StepAssistStrength.Value;
+
       // sync's forward dir.
       LandMovementController.forwardDirection = MovementController.ShipDirection;
 
@@ -774,7 +780,16 @@
       if (!IsLandVehicle) return;
       this.WaitForZNetView(netView =>
       {
-        PowerConsumerData = new PowerConsumerData(netView.GetZDO());
+        // Fork: use the power registry's instance for this ZDO (the one the power network simulates), so the
+        // demand this vehicle sets is the demand that drains the battery.
+        var zdo = netView.GetZDO();
+        global::ValheimVehicles.Integrations.PowerSystemClusterManager.RegisterPowerData(zdo);
+        if (global::ValheimVehicles.Integrations.PowerSystem.PowerSystemRegistry.TryGetData<PowerConsumerData>(zdo, out var registeredData))
+        {
+          PowerConsumerData = registeredData;
+          return;
+        }
+        PowerConsumerData = new PowerConsumerData(zdo);
       });
     }
 

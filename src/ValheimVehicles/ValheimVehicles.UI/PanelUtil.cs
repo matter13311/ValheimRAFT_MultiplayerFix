@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using BepInEx.Configuration;
 using Jotunn.Managers;
 using UnityEngine;
@@ -61,6 +62,53 @@ public class PanelUtil
     return uiElementRoot;
   }
 
+
+  private static readonly HashSet<object> InputBlockers = new();
+
+  /// <summary>
+  /// Fork: frees the mouse cursor and blocks player input while any owner wants it (like the sail editor).
+  /// Counted per owner so two open panels don't unblock each other.
+  /// </summary>
+  public static void SetInputBlocked(object owner, bool blocked)
+  {
+    var changed = blocked ? InputBlockers.Add(owner) : InputBlockers.Remove(owner);
+    if (changed) GUIManager.BlockInput(InputBlockers.Count > 0);
+  }
+
+  /// <summary>
+  /// Fork: moves a panel fully onto the screen. Panels are anchored to the bottom-left corner with a centered
+  /// pivot, so the default stored position (0.5, 0.5) put most of the panel off screen. A panel that was never
+  /// dragged is centered. Works in screen pixels (overlay canvas), so the CanvasScaler doesn't matter.
+  /// </summary>
+  public static void KeepPanelOnScreen(RectTransform panel, ConfigEntry<Vector2>? windowPosition)
+  {
+    Canvas.ForceUpdateCanvases();
+    LayoutRebuilder.ForceRebuildLayoutImmediate(panel);
+
+    var corners = new Vector3[4];
+    panel.GetWorldCorners(corners);
+    var min = corners[0];
+    var max = corners[2];
+
+    var isUnset = windowPosition == null || Vector2.Distance(windowPosition.Value, new Vector2(0.5f, 0.5f)) < 0.01f;
+    var offset = Vector3.zero;
+    if (isUnset)
+    {
+      offset = new Vector3(Screen.width / 2f, Screen.height / 2f) - (min + max) / 2f;
+      min += offset;
+      max += offset;
+    }
+
+    // horizontal: keep the left edge visible if the panel is wider than the screen.
+    if (min.x < 0f || max.x - min.x >= Screen.width) offset.x -= min.x;
+    else if (max.x > Screen.width) offset.x += Screen.width - max.x;
+
+    // vertical: keep the top edge (close button) visible if the panel is taller than the screen.
+    if (max.y > Screen.height || max.y - min.y >= Screen.height) offset.y += Screen.height - max.y;
+    else if (min.y < 0f) offset.y -= min.y;
+
+    panel.position += offset;
+  }
 
   public static void OnPanelPositionChange(RectTransform panelTransform, ConfigEntry<Vector2> WindowPosition)
   {

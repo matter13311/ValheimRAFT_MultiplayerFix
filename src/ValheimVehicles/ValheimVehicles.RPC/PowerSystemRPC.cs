@@ -4,6 +4,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using UnityEngine;
 using ValheimVehicles.Integrations;
 using ValheimVehicles.Integrations.PowerSystem;
 using ValheimVehicles.SharedScripts;
@@ -134,11 +135,12 @@ namespace ValheimVehicles.RPC
       AddFuelToSource_RPC.Send(ZRoutedRpc.instance.GetServerPeerID(), pkg);
     }
 
-    public static void Request_CommitFuelUsed(long sender, string commitId)
+    public static void Request_CommitFuelUsed(long sender, string commitId, int acceptedAmount)
     {
       if (!ZNet.instance) return;
       var pkg = new ZPackage();
       pkg.Write(commitId);
+      pkg.Write(acceptedAmount);
 
       CommitFuelUsed_RPC.Send(sender, pkg);
     }
@@ -239,8 +241,14 @@ namespace ValheimVehicles.RPC
 
       if (!PowerSystemRegistry.TryGetData<PowerConsumerData>(zdo, out var data))
       {
-        LoggerProvider.LogWarning($"[PowerSystemRPC] No PowerConduitData found for {id}");
-        yield break;
+        // Fork: a consumer placed by a peer could be missing here (no deserialize/load event for it on this
+        // peer yet). Register it now instead of dropping every update.
+        PowerSystemClusterManager.RegisterPowerData(zdo);
+        if (!PowerSystemRegistry.TryGetData<PowerConsumerData>(zdo, out data))
+        {
+          LoggerProvider.LogInfoDebounced($"[PowerSystemRPC] No PowerConsumerData found for {id} (prefab hash {zdo.m_prefab})");
+          yield break;
+        }
       }
 
       data.SetDemandState(isDemanding);
@@ -249,10 +257,8 @@ namespace ValheimVehicles.RPC
 
       if (zdo.IsOwner() || ZNet.instance.IsServer())
       {
-        if (!zdo.IsOwner())
-        {
-          zdo.SetOwner(ZDOMan.GetSessionID());
-        }
+        // Fork: the server used to take ownership of the consumer (a swivel) here. Write without owning it so
+        // the swivel stays with its ship's owner.
         data.Save();
       }
       else
@@ -271,24 +277,39 @@ namespace ValheimVehicles.RPC
       var commitId = pkg.ReadString();
 
       var zdo = ZDOMan.instance.GetZDO(id);
+      if (zdo != null && !PowerSystemRegistry.ContainsZDO(zdo))
+      {
+        PowerSystemClusterManager.RegisterPowerData(zdo);
+      }
       if (!PowerSystemRegistry.TryGetData<PowerSourceData>(zdo, out var data))
       {
         LoggerProvider.LogWarning("Unable to find zdo requested for adding fuel.");
+        Request_CommitFuelUsed(sender, commitId, 0);
         yield break;
       }
 
-      // update fuel for the active data model.
-      data.AddFuel(amount);
+      // Fork: only accept what fits (including fuel still pending), apply it right away so the hover text shows
+      // it, and tell the sender how much was taken so they remove exactly that many items.
+      data.Load();
+      var freeSpace = Mathf.FloorToInt(data.FuelCapacity - data.Fuel - data.PendingFuel);
+      var accepted = Mathf.Clamp(amount, 0, Mathf.Max(0, freeSpace));
+      if (accepted > 0)
+      {
+        data.AddFuel(accepted);
+        data.ConsolidateFuel();
+        data.Save();
+      }
 
       // notify sender they can remove items and update inventory.
-      Request_CommitFuelUsed(sender, commitId);
+      Request_CommitFuelUsed(sender, commitId, accepted);
     }
 
     private static IEnumerator RPC_PowerSystem_CommitFuel(long sender, ZPackage pkg)
     {
       pkg.SetPos(0);
       var commitId = pkg.ReadString();
-      PowerHoverComponent.PendingFuelPromisesResolutions.Remove(commitId);
+      var accepted = pkg.ReadInt();
+      PowerHoverComponent.ResolveFuelCommit(commitId, accepted);
       yield return null;
     }
 

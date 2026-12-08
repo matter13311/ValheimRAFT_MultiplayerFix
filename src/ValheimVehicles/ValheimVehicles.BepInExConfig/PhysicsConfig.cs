@@ -38,6 +38,10 @@ public class PhysicsConfig : BepInExBaseConfig<PhysicsConfig>
   public static ConfigEntry<float> flightAngularDrag = null!;
 
   public static ConfigEntry<float> landDrag = null!;
+  // fork: land vehicle climbing
+  public static ConfigEntry<float> LandVehicle_DriveAcceleration = null!;
+  public static ConfigEntry<float> LandVehicle_StepAssistHeight = null!;
+  public static ConfigEntry<float> LandVehicle_StepAssistStrength = null!;
   public static ConfigEntry<float> landAngularDrag = null!;
 
   // water
@@ -308,6 +312,17 @@ public class PhysicsConfig : BepInExBaseConfig<PhysicsConfig>
       ConfigHelpers.CreateConfigDescription(
         "Wheel offset for Y position. Allowing for raising the treads higher. May require increasing suspension distance so the treads spawn then push the vehicle upwards. Negative lowers the wheels. Positive raises the treads. This value will not override custom config vehicles.", true, false, new AcceptableValueRange<float>(-10f, 10f)));
     VehicleLandTreadVerticalOffset.SettingChanged += (sender, args) => VehicleManager.UpdateAllLandMovementControllers();
+
+    // fork: land vehicles stalled on small bumps.
+    LandVehicle_DriveAcceleration = config.BindUnique(SectionKey, "LandVehicle_DriveAcceleration", 12f,
+      ConfigHelpers.CreateConfigDescription("Fork: highest forward acceleration (m/s^2) of land vehicles at Full speed (Half uses 70%, Slow 40%, reverse 75%). Upstream was 6. Higher climbs hills and bumps more easily.", true, false, new AcceptableValueRange<float>(1f, 40f)));
+    LandVehicle_StepAssistHeight = config.BindUnique(SectionKey, "LandVehicle_StepAssistHeight", 1f,
+      ConfigHelpers.CreateConfigDescription("Fork: land vehicle treads are lifted over ledges and bumps up to this height (m) while driving into them. 0 turns step assist off.", true, false, new AcceptableValueRange<float>(0f, 3f)));
+    LandVehicle_StepAssistStrength = config.BindUnique(SectionKey, "LandVehicle_StepAssistStrength", 8f,
+      ConfigHelpers.CreateConfigDescription("Fork: upward acceleration (m/s^2) per tread used by step assist. About 5 or more is needed to lift a stuck vehicle (both treads together must beat gravity).", true, false, new AcceptableValueRange<float>(0f, 30f)));
+    LandVehicle_DriveAcceleration.SettingChanged += (sender, args) => VehicleManager.UpdateAllLandMovementControllers();
+    LandVehicle_StepAssistHeight.SettingChanged += (sender, args) => VehicleManager.UpdateAllLandMovementControllers();
+    LandVehicle_StepAssistStrength.SettingChanged += (sender, args) => VehicleManager.UpdateAllLandMovementControllers();
 
     // guards for max values
     MaxLinearVelocity = config.BindUnique(SectionKey, $"MaxVehicleLinearVelocity_{VersionedConfigUtil.GetDynamicMinorVersionKey()}", 100f,

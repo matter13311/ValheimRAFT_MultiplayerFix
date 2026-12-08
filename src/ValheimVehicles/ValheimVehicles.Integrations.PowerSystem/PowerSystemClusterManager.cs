@@ -9,6 +9,7 @@ using ValheimVehicles.Helpers;
 using ValheimVehicles.Integrations.PowerSystem;
 using ValheimVehicles.Shared.Constants;
 using ValheimVehicles.SharedScripts;
+using ValheimVehicles.SharedScripts.PowerSystem;
 using ValheimVehicles.SharedScripts.PowerSystem.Compute;
 using ValheimVehicles.Structs;
 using ZdoWatcher;
@@ -92,6 +93,13 @@ namespace ValheimVehicles.Integrations
         case var p when p == PrefabNameHashes.Mechanism_Power_Consumer_Swivel:
           data = new PowerConsumerData(zdo);
           break;
+        // Fork: the land vehicle hash was registered as a power hash but had no case here, so land vehicles never
+        // joined a power network and the power check (which passes when a consumer has no network) never blocked them.
+        case var p when p == PrefabNameHashes.Mechanism_Power_Consumer_LandVehicle:
+          var landVehicleData = new PowerConsumerData(zdo);
+          landVehicleData.UpdateBasePowerConsumption();
+          data = landVehicleData;
+          break;
         case var p when p == PrefabNameHashes.Mechanism_Power_Source_Eitr:
         case var p2 when p2 == PrefabNameHashes.Mechanism_Power_Source_Coal:
           data = new PowerSourceData(zdo);
@@ -118,12 +126,93 @@ namespace ValheimVehicles.Integrations
 
     // --- Cluster/network rebuilds and logging ---
 
+    // Fork: which network each power ZDO is in after the last rebuild, and where it was then.
+    private static readonly Dictionary<ZDOID, string> _zdoToNetworkId = new();
+    private static readonly Dictionary<ZDOID, Vector3> _positionsAtLastRebuild = new();
+    private static readonly Dictionary<ZDOID, int> _vehicleIdsAtLastRebuild = new();
+    private static int _countAtLastRebuild;
+    private const float RebuildOnMoveDistanceSqr = 1f;
+
+    public static bool TryGetNetworkId(ZDO? zdo, out string networkId)
+    {
+      networkId = string.Empty;
+      if (zdo == null) return false;
+      return _zdoToNetworkId.TryGetValue(zdo.m_uid, out networkId) && !string.IsNullOrEmpty(networkId);
+    }
+
+    private static string GetDeterministicNetworkId(List<ZDO> cluster)
+    {
+      var min = cluster[0].m_uid;
+      foreach (var zdo in cluster)
+      {
+        var id = zdo.m_uid;
+        if (id.UserID < min.UserID || id.UserID == min.UserID && id.ID < min.ID)
+        {
+          min = id;
+        }
+      }
+      return $"net_{min.UserID}_{min.ID}";
+    }
+
+    /// <summary>
+    /// Fork: clusters were only rebuilt when a power piece was registered or removed. A piece placed on a vehicle
+    /// registers before its ZDO is moved to the vehicle position, so it stayed in its own network (no battery).
+    /// Called about every 2 s: rebuilds if a power ZDO moved more than 1 m or the count changed.
+    /// </summary>
+    public static void RebuildIfNodesMoved()
+    {
+      var zdos = PowerSystemRegistry.GetAllZDOs();
+      var needsRebuild = zdos.Count != _countAtLastRebuild;
+      if (!needsRebuild)
+      {
+        foreach (var zdo in zdos)
+        {
+          if (!_positionsAtLastRebuild.TryGetValue(zdo.m_uid, out var lastPosition) ||
+              (zdo.GetPosition() - lastPosition).sqrMagnitude > RebuildOnMoveDistanceSqr ||
+              !_vehicleIdsAtLastRebuild.TryGetValue(zdo.m_uid, out var lastVehicleId) || lastVehicleId != GetVehicleId(zdo))
+          {
+            needsRebuild = true;
+            break;
+          }
+        }
+      }
+
+      if (needsRebuild)
+      {
+        RebuildClusters();
+      }
+    }
+
+    /// <summary>
+    /// Fork: persistent id of the vehicle a power piece is built on (directly, or on a swivel on that vehicle).
+    /// 0 when it is not on a vehicle.
+    /// </summary>
+    private static int GetVehicleId(ZDO zdo)
+    {
+      var vehicleId = zdo.GetInt(VehicleZdoVars.MBParentId, 0);
+      if (vehicleId != 0) return vehicleId;
+
+      var swivelId = zdo.GetInt(VehicleZdoVars.SwivelParentId, 0);
+      if (swivelId == 0 || ZdoWatchController.Instance == null) return 0;
+      var swivelZdo = ZdoWatchController.Instance.GetZdo(swivelId);
+      return swivelZdo?.GetInt(VehicleZdoVars.MBParentId, 0) ?? 0;
+    }
+
     public static void RebuildClusters()
     {
       _networks.Clear();
+      _zdoToNetworkId.Clear();
+      _positionsAtLastRebuild.Clear();
+      _vehicleIdsAtLastRebuild.Clear();
       ResetPowerNetworkSimDataCache();
 
       var zdos = PowerSystemRegistry.GetAllZDOs();
+      _countAtLastRebuild = zdos.Count;
+      foreach (var zdo in zdos)
+      {
+        _positionsAtLastRebuild[zdo.m_uid] = zdo.GetPosition();
+        _vehicleIdsAtLastRebuild[zdo.m_uid] = GetVehicleId(zdo);
+      }
       var unvisited = new HashSet<ZDO>(zdos);
 
       while (unvisited.Count > 0)
@@ -143,9 +232,12 @@ namespace ValheimVehicles.Integrations
           var current = pending.Dequeue();
           cluster.Add(current);
 
+          var currentVehicleId = GetVehicleId(current);
           foreach (var other in unvisited.ToList())
           {
-            if ((current.GetPosition() - other.GetPosition()).sqrMagnitude <= MaxJoinSqr)
+            // Fork: power pieces on the same vehicle always share a network, however big the vehicle is.
+            if (currentVehicleId != 0 && currentVehicleId == GetVehicleId(other) ||
+                (current.GetPosition() - other.GetPosition()).sqrMagnitude <= MaxJoinSqr)
             {
               pending.Enqueue(other);
               unvisited.Remove(other);
@@ -154,21 +246,23 @@ namespace ValheimVehicles.Integrations
         }
 
         // 2. Determine which network ID to use for this cluster
-        string networkId;
-        if (foundNetworkIds.Count > 0)
-        {
-          // If multiple, you might prefer deterministic selection
-          networkId = foundNetworkIds.OrderBy(x => x).First();
-        }
-        else
-        {
-          networkId = Guid.NewGuid().ToString();
-        }
+        // Fork: was a new random Guid on every rebuild and on every peer, so ids changed all the time, peers
+        // disagreed, and consumers kept checking a stale network (e.g. a swivel stuck on "Power Required").
+        // The id is now derived from the cluster's lowest ZDOID: the same on every peer and stable across rebuilds.
+        var networkId = GetDeterministicNetworkId(cluster);
 
         // 3. Assign the chosen network ID to every ZDO in the cluster
         foreach (var zdo in cluster)
         {
-          ValheimExtensions.SetDelta(zdo, VehicleZdoVars.PowerSystem_NetworkId, networkId);
+          _zdoToNetworkId[zdo.m_uid] = networkId;
+          if (PowerSystemRegistry.TryGetByZdo(zdo, out var networkData))
+          {
+            networkData.Data.NetworkId = networkId;
+          }
+          if (zdo.IsOwner())
+          {
+            ValheimExtensions.SetDelta(zdo, VehicleZdoVars.PowerSystem_NetworkId, networkId);
+          }
         }
 
         // 4. Register the cluster
@@ -181,6 +275,13 @@ namespace ValheimVehicles.Integrations
           if (maxDist > 250f)
             LoggerProvider.LogWarning($"[PowerZDONetworkManager] Large network {networkId} spans {maxDist:F1} units");
         }
+      }
+
+      // Fork: drop display data of networks that no longer exist, so nothing keeps reading a stale supply.
+      var staleNetworkIds = PowerNetworkController.PowerNetworkDataInstances.Keys.Where(x => !_networks.ContainsKey(x)).ToList();
+      foreach (var staleNetworkId in staleNetworkIds)
+      {
+        PowerNetworkController.PowerNetworkDataInstances.Remove(staleNetworkId);
       }
 
       NetworkRebuildLogger();

@@ -1,8 +1,8 @@
 {
   "name": "ValheimRAFT_MultiplayerFix",
-  "version_number": "1.1.4",
+  "version_number": "1.2.2",
   "website_url": "https://github.com/matter13311/ValheimRAFT_MultiplayerFix",
-  "description": "Unofficial fork of zolantris' ValheimRAFT 5.1.3 with multiplayer flight, ship ownership and cannon fixes. Replaces ValheimRAFT: do not install both. Not affiliated with the original author.",
+  "description": "Unofficial fork of zolantris' ValheimRAFT 5.1.3 with multiplayer flight, ship ownership and cannon fixes, plus crewed ship weapons. Replaces ValheimRAFT: do not install both. Not affiliated with the original author.",
   "dependencies": [
     "ValheimModding-Jotunn-2.30.0"
   ]

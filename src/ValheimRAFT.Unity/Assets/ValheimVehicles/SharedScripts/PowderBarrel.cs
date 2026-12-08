@@ -26,6 +26,13 @@ namespace ValheimVehicles.SharedScripts
     [SerializeField] public bool CanExplodeMultipleTimes = false;
     private readonly Collider[] allocatedColliders = new Collider[100];
     public static float BarrelExplosionChainDelay = 0.25f;
+    // Nerfed defaults (config overrides these). Old values: 5 m radius, ~75 damage of each type per collider, explode at 75% health.
+    public static float ExplosionRadius = 3.5f;
+    public static float ExplosionDamage = 35f;
+    public static float ExplodeAtHealthPercent = 0.2f;
+    public static bool ExplosionsBlockedByWalls = true;
+    private static readonly RaycastHit[] s_blockHits = new RaycastHit[32];
+    private static LayerMask s_blockMask = 0;
     private CoroutineHandle _aoeRoutine;
 
     private CoroutineHandle _explosionRoutine;
@@ -109,7 +116,7 @@ namespace ValheimVehicles.SharedScripts
 #if VALHEIM
       if (wearNTear == null) return;
       if (_explosionRoutine.IsRunning) return;
-      if (wearNTear.m_healthPercentage <= 0.75f)
+      if (wearNTear.m_healthPercentage <= ExplodeAtHealthPercent)
       {
         StartExplosion();
       }
@@ -165,22 +172,69 @@ namespace ValheimVehicles.SharedScripts
       return barrels;
     }
 
+    /// <summary>
+    /// True when a solid piece (wall, floor, hull) other than the target and the source sits on the
+    /// straight line between an explosion and the point it would hit. Used for barrel blasts and for
+    /// vanilla area attacks (Aoe) so walls actually protect what is behind them.
+    /// </summary>
+    public static bool IsExplosionBlocked(Vector3 origin, Collider target, Vector3 targetPoint, Transform? ignoreRoot = null)
+    {
+      if (!ExplosionsBlockedByWalls || target == null) return false;
+      var delta = targetPoint - origin;
+      var distance = delta.magnitude;
+      if (distance < 0.1f) return false;
+      if (s_blockMask == 0)
+      {
+        s_blockMask = LayerMask.GetMask("Default", "Default_small", "piece", "static_solid", "vehicle") | LayerHelpers.CustomRaftLayerMask;
+      }
+
+      var count = Physics.RaycastNonAlloc(origin, delta / distance, s_blockHits, distance - 0.05f, s_blockMask, QueryTriggerInteraction.Ignore);
+      var targetRoot = GetBlockingRoot(target);
+      for (var i = 0; i < count; i++)
+      {
+        var col = s_blockHits[i].collider;
+        if (col == null || col == target) continue;
+        var root = GetBlockingRoot(col);
+        if (root == null || root == targetRoot) continue;
+        if (ignoreRoot != null && (root == ignoreRoot || root.IsChildOf(ignoreRoot))) continue;
+        return true;
+      }
+      return false;
+    }
+
+    private static Transform? GetBlockingRoot(Collider col)
+    {
+#if VALHEIM
+      var wnt = col.GetComponentInParent<WearNTear>();
+      return wnt != null ? wnt.transform : null;
+#else
+      return col.transform.root;
+#endif
+    }
+
     private IEnumerator FindNearbyBarrelsToExplode()
     {
       if (!isActiveAndEnabled) yield break;
       yield return new WaitForFixedUpdate();
 
       var explosionOrigin = explosionCollider.bounds.center;
-      var count = Physics.OverlapSphereNonAlloc(explosionOrigin, 5f, allocatedColliders, LayerHelpers.CannonHitLayers);
+      var radius = Mathf.Max(0.5f, ExplosionRadius);
+      var count = Physics.OverlapSphereNonAlloc(explosionOrigin, radius, allocatedColliders, LayerHelpers.CannonHitLayers);
 
       // Gather all barrels and distances.
       var barrels = new List<(PowderBarrel barrel, float distance)>(count);
+      // one hit per object, not one per collider (a piece with 4 colliders used to take 4 hits).
+      var damaged = new HashSet<Transform>();
       for (var i = 0; i < count; i++)
       {
         var col = allocatedColliders[i];
+        if (col == null) continue;
+        if (col.transform.IsChildOf(transform)) continue;
         var hitPoint = col.ClosestPointOnBounds(explosionOrigin);
         var dir = (hitPoint - explosionOrigin).normalized;
         var dist = Vector3.Distance(explosionOrigin, hitPoint);
+
+        if (IsExplosionBlocked(explosionOrigin, col, hitPoint, transform)) continue;
 
         if (col.name == BarrelExplosionColliderName)
         {
@@ -195,7 +249,17 @@ namespace ValheimVehicles.SharedScripts
           continue;
         }
 
-        CannonballHitScheduler.AddDamageToQueue(col, hitPoint, dir, Vector3.zero, 90f, true);
+#if VALHEIM
+        var damageRoot = col.GetComponentInParent<IDestructible>() is Component destructibleComponent ? destructibleComponent.transform : col.transform;
+#else
+        var damageRoot = col.transform;
+#endif
+        if (!damaged.Add(damageRoot)) continue;
+
+        var damageInfo = CannonballHitScheduler.GetDamageInfoForHit(col, hitPoint, dir, Vector3.zero, 90f, true);
+        // falls off to 40% at the edge of the blast.
+        damageInfo.damage = ExplosionDamage * Mathf.Lerp(1f, 0.4f, dist / radius);
+        CannonballHitScheduler.AddDamageToQueue(damageInfo);
 
         // Not a barrel, invoke fallback
         OnHitCollider?.Invoke(col);

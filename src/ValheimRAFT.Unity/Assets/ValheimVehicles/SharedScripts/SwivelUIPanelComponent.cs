@@ -105,6 +105,8 @@ namespace ValheimVehicles.SharedScripts.UI
       movementLerpRow.GetComponentInChildren<Slider>().value = _currentPanelConfig.InterpolationSpeed;
 
       RefreshUI();
+      // fork: setting the slider values above runs their callbacks, which marked a just-opened panel as edited.
+      SetSavedState();
       if (!isToggle)
       {
         Show();
@@ -250,7 +252,7 @@ namespace ValheimVehicles.SharedScripts.UI
       rotationSectionLabel = SwivelUIHelpers.AddSectionLabel(layoutParent, viewStyles, SwivelUIPanelStrings.RotationSettings);
 
       hingeAxisRow = SwivelUIHelpers.AddMultiToggleRow(layoutParent, viewStyles, SwivelUIPanelStrings.HingeAxes,
-        new[] { "X", "Y", "Z" },
+        new[] { "<color=#FF4D4D>X</color>", "<color=#59FF59>Y</color>", "<color=#5999FF>Z</color>" }, // fork: colors match the guide lines
         new[]
         {
           _currentPanelConfig.HingeAxes.HasFlag(HingeAxis.X),
@@ -370,14 +372,14 @@ namespace ValheimVehicles.SharedScripts.UI
 
     public static string RotationSettings => ModTranslations.Swivel_RotationSettings ?? "Rotation Settings";
     public static string HingeAxes => ModTranslations.Swivel_HingeAxes ?? "Hinge Axes";
-    public static string MaxXAngle => ModTranslations.Swivel_MaxXAngle ?? "Max X Angle";
-    public static string MaxYAngle => ModTranslations.Swivel_MaxYAngle ?? "Max Y Angle";
-    public static string MaxZAngle => ModTranslations.Swivel_MaxZAngle ?? "Max Z Angle";
+    public static string MaxXAngle => $"<color=#FF4D4D>{ModTranslations.Swivel_MaxXAngle ?? "Max X Angle"}</color>";
+    public static string MaxYAngle => $"<color=#59FF59>{ModTranslations.Swivel_MaxYAngle ?? "Max Y Angle"}</color>";
+    public static string MaxZAngle => $"<color=#5999FF>{ModTranslations.Swivel_MaxZAngle ?? "Max Z Angle"}</color>";
 
     public static string MovementSettings => ModTranslations.Swivel_MovementSettings ?? "Movement Settings";
-    public static string TargetXOffset => ModTranslations.Swivel_TargetXOffset ?? "Target X Offset";
-    public static string TargetYOffset => ModTranslations.Swivel_TargetYOffset ?? "Target Y Offset";
-    public static string TargetZOffset => ModTranslations.Swivel_TargetZOffset ?? "Target Z Offset";
+    public static string TargetXOffset => $"<color=#FF4D4D>{ModTranslations.Swivel_TargetXOffset ?? "Target X Offset"}</color>";
+    public static string TargetYOffset => $"<color=#59FF59>{ModTranslations.Swivel_TargetYOffset ?? "Target Y Offset"}</color>";
+    public static string TargetZOffset => $"<color=#5999FF>{ModTranslations.Swivel_TargetZOffset ?? "Target Z Offset"}</color>";
 
     public static string SwivelMode_None => ModTranslations.SwivelMode_None ?? "None";
     public static string SwivelMode_Rotate => ModTranslations.SwivelMode_Rotate ?? "Rotate";

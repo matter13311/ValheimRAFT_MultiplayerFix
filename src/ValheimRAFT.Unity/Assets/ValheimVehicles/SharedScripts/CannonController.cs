@@ -126,6 +126,15 @@ namespace ValheimVehicles.SharedScripts
 
     public CannonVariant cannonVariant = CannonVariant.Unknown;
 
+    /// <summary>Aimed and fired by a player (fork Crewed Cannon). Kept out of the ship's TargetController groups.</summary>
+    public bool isCrewed;
+
+    /// <summary>
+    /// Fork (crewed cannons): direction for a barrel's shot from that barrel's muzzle position, or null to use
+    /// CannonFireData.shootingDirection. Lets every barrel of a multi-barrel cannon aim at the crosshair point.
+    /// </summary>
+    public System.Func<Vector3, Vector3?>? crewedShotDirection;
+
     private readonly List<Collider> _colliders = new();
 
     // --- State ---
@@ -1417,7 +1426,48 @@ namespace ValheimVehicles.SharedScripts
       return true;
     }
 
-    private bool FireSingle(CannonFireData data, bool isManualFiring, int barrelIndex)
+    /// <summary>
+    /// Fork: fires the barrels one after another, <paramref name="interval"/> seconds apart (crewed multi-barrel
+    /// cannons). Same checks, sound, flash, recoil and reload as Fire, once per barrel.
+    /// </summary>
+    public bool FireRipple(CannonFireData data, int remainingAmmo, float interval, bool isHost = true)
+    {
+      if (!CanFire(true, data.allocatedAmmo)) return false;
+      IsFiring = true;
+      AmmoVariant = data.ammoVariant;
+      StartCoroutine(RippleFireCoroutine(data, remainingAmmo, Mathf.Max(0.02f, interval), isHost));
+      return true;
+    }
+
+    private IEnumerator RippleFireCoroutine(CannonFireData data, int remainingAmmo, float interval, bool isHost)
+    {
+      var shots = Mathf.Min(data.allocatedAmmo, data.cannonShootingPositions?.Count ?? 0);
+      var hasFired = false;
+      for (var index = 0; index < shots; index++)
+      {
+        if (index > 0) yield return new WaitForSeconds(interval);
+        if (!isActiveAndEnabled) break;
+        if (!FireSingle(data, true, index, 0)) break;
+        hasFired = true;
+        PlayFireClip();
+        OnFired?.Invoke();
+        _recoilRoutine.Start(RecoilCoroutine());
+      }
+
+      if (!hasFired)
+      {
+        IsFiring = false;
+        yield break;
+      }
+
+      var canReload = !isHost || remainingAmmo > 0;
+      if (autoReload && canReload)
+      {
+        _reloadRoutine.Start(ReloadCoroutine(remainingAmmo));
+      }
+    }
+
+    private bool FireSingle(CannonFireData data, bool isManualFiring, int barrelIndex, int? firingIndex = null)
     {
       if (data.cannonShootingPositions == null || data.cannonShootingPositions.Count == 0)
         return false;
@@ -1433,7 +1483,7 @@ namespace ValheimVehicles.SharedScripts
       if (barrel == null)
         return false;
 
-      return FireSingle(data, barrel, data.allocatedAmmo, isManualFiring);
+      return FireSingle(data, barrel, firingIndex.HasValue ? firingIndex.Value + 1 : data.allocatedAmmo, isManualFiring);
     }
 
     private bool FireSingle(CannonFireData data, BarrelPart barrel, int barrelCount, bool isManualFiring)
@@ -1471,6 +1521,11 @@ namespace ValheimVehicles.SharedScripts
       if (TryGetAutoFireDirection(barrel.projectileLoader.position, out var liveAutoDirection))
       {
         baseForward = liveAutoDirection;
+      }
+      else if (crewedShotDirection != null)
+      {
+        var crewedDirection = crewedShotDirection(barrel.projectileLoader.position);
+        if (crewedDirection.HasValue) baseForward = crewedDirection.Value;
       }
 
 // Defensive: If forward is degenerate, fallback to transform.forward or world forward.

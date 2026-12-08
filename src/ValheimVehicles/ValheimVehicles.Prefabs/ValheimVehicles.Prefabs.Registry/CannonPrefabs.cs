@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using Jotunn.Configs;
 using Jotunn.Entities;
 using Jotunn.Managers;
@@ -149,6 +149,277 @@ public class CannonPrefabs : RegisterPrefab<CannonPrefabs>
     var cannonController = prefab.AddComponent<CannonControllerBridge>();
     cannonController.cannonFiringMode = CannonFiringMode.Auto;
     cannonController.canRotateFiringRangeY = true;
+
+    PrefabRegistryController.AddPiece(new CustomPiece(prefab, true, new PieceConfig
+    {
+      Enabled = CannonPrefabConfig.EnableCannons.Value,
+      PieceTable = PrefabRegistryController.GetPieceTableName(),
+      Category = PrefabRegistryController.SetCategoryName(VehicleHammerTableCategories.Tools),
+      Requirements = PrefabRecipeConfig.GetRequirements(prefab.name)
+    }));
+  }
+
+  /// <summary>
+  /// Crewed Ballista (fork): a clone of the vanilla ballista (piece_turret) without its auto-targeting Turret.
+  /// A player mans it and aims/fires by hand (CrewedBallistaController).
+  /// </summary>
+  private void RegisterCrewedBallistaPrefab()
+  {
+    RegisterVanillaBallistaClone<CrewedBallistaController>(PrefabNames.CrewedBallista, "Crewed Ballista",
+      "A ballista you aim yourself. Press E to man it, aim with the mouse, Attack to fire, Block (right click) to zoom, E again to leave. Uses wooden or black metal missiles (or crossbow bolts) from the gunner's inventory.",
+      1f);
+  }
+
+  /// <summary>
+  /// Repeater Ballista (fork): a smaller ballista that fires rapid instant-hit shots (CrewedRepeaterController).
+  /// Late-game recipe. Also registers its ammo, Repeater Bolts.
+  /// </summary>
+  private void RegisterRepeaterBallistaPrefab()
+  {
+    RegisterRepeaterBoltItem();
+    SetupRepeaterEffects();
+    RegisterVanillaBallistaClone<CrewedRepeaterController>(PrefabNames.RepeaterBallista, "Repeater Ballista",
+      "A light ballista that fires rapid shots while you hold Attack. Press E to man it, aim with the mouse, Block (right click) to zoom, E again to leave. Uses Repeater Bolts from the gunner's inventory.",
+      0.8f);
+  }
+
+  /// <summary>Crossbow shot sound and iron bolt impact for repeater shots, taken from vanilla items.</summary>
+  private static void SetupRepeaterEffects()
+  {
+    var crossbow = PrefabManager.Instance.GetPrefab("CrossbowArbalest");
+    var crossbowAttack = crossbow != null ? crossbow.GetComponent<ItemDrop>()?.m_itemData.m_shared.m_attack : null;
+    if (crossbowAttack != null)
+    {
+      CrewedRepeaterController.ShotSoundEffect = HasEffects(crossbowAttack.m_triggerEffect)
+        ? crossbowAttack.m_triggerEffect
+        : crossbowAttack.m_startEffect;
+    }
+
+    var bolt = PrefabManager.Instance.GetPrefab("BoltIron");
+    var boltProjectile = bolt != null ? bolt.GetComponent<ItemDrop>()?.m_itemData.m_shared.m_attack?.m_attackProjectile : null;
+    var projectile = boltProjectile != null ? boltProjectile.GetComponent<Projectile>() : null;
+    if (projectile != null) CrewedRepeaterController.ImpactEffect = projectile.m_hitEffects;
+
+    if (CrewedRepeaterController.ShotSoundEffect == null || CrewedRepeaterController.ImpactEffect == null)
+    {
+      LoggerProvider.LogWarning("Repeater Ballista: some vanilla effects not found (shot sound or impact). Shots still work.");
+    }
+  }
+
+  private static bool HasEffects(EffectList? list)
+  {
+    return list != null && list.m_effectPrefabs != null && list.m_effectPrefabs.Length > 0;
+  }
+
+  /// <summary>Repeater Bolts: a copy of the vanilla iron bolt with its own ammo type, so crossbows can't use it.</summary>
+  private static void RegisterRepeaterBoltItem()
+  {
+    var itemConfig = new ItemConfig
+    {
+      Name = "Repeater Bolts",
+      Description = "Light bolts for the Repeater Ballista. One per shot.",
+      CraftingStation = "forge",
+      Amount = 50,
+      Enabled = CannonPrefabConfig.EnableCannons.Value,
+      Requirements = PrefabRecipeConfig.GetRequirements(PrefabNames.RepeaterBolt)
+    };
+    var customItem = new CustomItem(PrefabNames.RepeaterBolt, "BoltIron", itemConfig);
+    var shared = customItem.ItemDrop.m_itemData.m_shared;
+    shared.m_ammoType = PrefabNames.RepeaterBoltAmmoType;
+    shared.m_itemType = ItemDrop.ItemData.ItemType.AmmoNonEquipable;
+    shared.m_maxStackSize = 200;
+    if (!ItemManager.Instance.AddItem(customItem))
+    {
+      LoggerProvider.LogError($"Error registering {PrefabNames.RepeaterBolt}");
+    }
+  }
+
+  /// <summary>A clone of the vanilla ballista (piece_turret) without its auto-targeting Turret, controlled by T.</summary>
+  private static void RegisterVanillaBallistaClone<T>(string prefabName, string displayName, string description, float scale)
+    where T : CrewedBallistaController
+  {
+    var vanilla = PrefabManager.Instance.GetPrefab("piece_turret");
+    if (!vanilla)
+    {
+      LoggerProvider.LogError($"{displayName}: vanilla piece_turret not found, skipping.");
+      return;
+    }
+
+    var prefab = PrefabManager.Instance.CreateClonedPrefab(prefabName, vanilla);
+    var turret = prefab.GetComponent<Turret>();
+    if (!turret || !turret.m_turretBody || !turret.m_turretNeck || !turret.m_eye)
+    {
+      LoggerProvider.LogError($"{displayName}: piece_turret has no Turret parts, skipping.");
+      Object.Destroy(prefab);
+      return;
+    }
+    if (!Mathf.Approximately(scale, 1f)) prefab.transform.localScale = Vector3.one * scale;
+
+    var controller = prefab.AddComponent<T>();
+    controller.turretBody = turret.m_turretBody.transform;
+    controller.turretNeck = turret.m_turretNeck.transform;
+    controller.eye = turret.m_eye.transform;
+    controller.bodyArmed = turret.m_turretBodyArmed;
+    controller.bodyUnarmed = turret.m_turretBodyUnarmed;
+    controller.shootEffect = turret.m_shootEffect;
+    controller.reloadEffect = turret.m_reloadEffect;
+    controller.hitNoise = turret.m_hitNoise;
+    if (turret.m_allowedAmmo != null)
+    {
+      foreach (var ammo in turret.m_allowedAmmo)
+      {
+        if (ammo.m_visual) controller.ammoVisuals.Add(ammo.m_visual);
+      }
+      // Only the first bolt visual is used; hide the others.
+      for (var i = 1; i < controller.ammoVisuals.Count; i++) controller.ammoVisuals[i].SetActive(false);
+    }
+
+    // Range ring shown while hovering/building the vanilla ballista.
+    if (turret.m_marker) Object.DestroyImmediate(turret.m_marker.gameObject);
+    Object.DestroyImmediate(turret);
+
+    var piece = prefab.GetComponent<Piece>();
+    if (piece == null) piece = prefab.AddComponent<Piece>();
+    piece.m_name = displayName;
+    piece.m_description = description;
+    piece.m_craftingStation = null;
+
+    PrefabRegistryHelpers.AddNetViewWithPersistence(prefab);
+    PrefabRegistryHelpers.PieceDataDictionary.Add(prefabName, new PrefabRegistryHelpers.PieceData
+    {
+      Name = piece.m_name,
+      Description = piece.m_description,
+      Icon = piece.m_icon
+    });
+
+    var wearNTear = prefab.GetComponent<WearNTear>();
+    if (wearNTear) wearNTear.m_noRoofWear = true;
+
+    PrefabRegistryController.AddPiece(new CustomPiece(prefab, true, new PieceConfig
+    {
+      Enabled = CannonPrefabConfig.EnableCannons.Value,
+      PieceTable = PrefabRegistryController.GetPieceTableName(),
+      Category = PrefabRegistryController.SetCategoryName(VehicleHammerTableCategories.Tools),
+      Requirements = PrefabRecipeConfig.GetRequirements(prefab.name)
+    }));
+  }
+
+  /// <summary>
+  /// Crewed Cannon (fork): the fixed cannon model, aimed and fired by a player (CrewedCannonController).
+  /// Kept out of the ship's cannon groups (CannonController.isCrewed).
+  /// </summary>
+  private void RegisterCrewedCannonPrefab()
+  {
+    RegisterCrewedCannonPrefab(PrefabNames.CrewedCannon, "Crewed Cannon",
+      "A cannon you aim yourself. Press E to man it, aim with the mouse (it turns 45 degrees each way), Attack to fire, Block (right click) to zoom, E again to leave. Uses cannonballs from the gunner's inventory and needs a powder barrel nearby.",
+      1);
+    RegisterCrewedCannonPrefab(PrefabNames.CrewedCannonTwin, "Crewed Twin Cannon",
+      "A two-barrel cannon you aim yourself. One click fires both barrels one after the other (one cannonball each). Slower to reload. Press E to man it, aim with the mouse, Block to zoom, E to leave. Needs a powder barrel nearby.",
+      2);
+    RegisterCrewedCannonPrefab(PrefabNames.CrewedCannonQuad, "Crewed Quad Cannon",
+      "A four-barrel cannon you aim yourself. One click fires all four barrels in a quick ripple (one cannonball each). Much slower to reload. Press E to man it, aim with the mouse, Block to zoom, E to leave. Needs a powder barrel nearby.",
+      4);
+  }
+
+  /// <summary>
+  /// Fork: gives the cannon_fixed clone <paramref name="count"/> barrels (cannon_shooter_part*): copies of the first
+  /// barrel, side by side for 2, in a 2x2 block for 4. Spacing comes from the barrel's mesh size.
+  /// </summary>
+  private static void SetBarrelCount(GameObject prefab, int count)
+  {
+    var shooter = prefab.transform.Find("rotational/cannon_shooter");
+    if (shooter == null)
+    {
+      LoggerProvider.LogWarning($"{prefab.name}: cannon_shooter not found, keeping one barrel.");
+      return;
+    }
+    var parts = new List<Transform>();
+    for (var i = 0; i < shooter.childCount; i++)
+    {
+      var child = shooter.GetChild(i);
+      if (child.name.StartsWith("cannon_shooter_part")) parts.Add(child);
+    }
+    if (parts.Count == 0)
+    {
+      LoggerProvider.LogWarning($"{prefab.name}: no cannon_shooter_part found, keeping the model as is.");
+      return;
+    }
+    var first = parts[0];
+    for (var i = 1; i < parts.Count; i++) Object.DestroyImmediate(parts[i].gameObject);
+    if (count <= 1) return;
+
+    // Barrel size in cannon_shooter space.
+    var hasBounds = false;
+    var min = Vector3.zero;
+    var max = Vector3.zero;
+    foreach (var mf in first.GetComponentsInChildren<MeshFilter>(true))
+    {
+      if (mf.sharedMesh == null) continue;
+      var b = mf.sharedMesh.bounds;
+      var toShooter = shooter.worldToLocalMatrix * mf.transform.localToWorldMatrix;
+      for (var c = 0; c < 8; c++)
+      {
+        var corner = b.center + Vector3.Scale(b.extents, new Vector3((c & 1) == 0 ? -1 : 1, (c & 2) == 0 ? -1 : 1, (c & 4) == 0 ? -1 : 1));
+        var p = toShooter.MultiplyPoint3x4(corner);
+        if (!hasBounds) { min = max = p; hasBounds = true; }
+        else { min = Vector3.Min(min, p); max = Vector3.Max(max, p); }
+      }
+    }
+    var size = hasBounds ? max - min : new Vector3(0.5f, 0.5f, 1.5f);
+    var spacingX = Mathf.Clamp(size.x * 1.05f, 0.25f, 1.5f);
+    var spacingY = Mathf.Clamp(size.y * 1.05f, 0.25f, 1.5f);
+
+    var basePos = first.localPosition;
+    var offsets = count >= 4
+      ? new[] { new Vector3(-0.5f, 0.5f), new Vector3(0.5f, 0.5f), new Vector3(-0.5f, -0.5f), new Vector3(0.5f, -0.5f) }
+      : new[] { new Vector3(-0.5f, 0f), new Vector3(0.5f, 0f) };
+    for (var i = 0; i < offsets.Length; i++)
+    {
+      var part = i == 0 ? first : Object.Instantiate(first.gameObject, shooter, false).transform;
+      part.name = $"cannon_shooter_part_{i}";
+      part.localRotation = first.localRotation;
+      part.localScale = first.localScale;
+      // Quad: raise the block so the lower row stays where the single barrel was.
+      var lift = count >= 4 ? spacingY * 0.5f : 0f;
+      part.localPosition = basePos + new Vector3(offsets[i].x * spacingX, offsets[i].y * spacingY + lift, 0f);
+    }
+    LoggerProvider.LogInfo($"{prefab.name}: {offsets.Length} barrels, spacing {spacingX:0.00} x {spacingY:0.00}.");
+  }
+
+  private void RegisterCrewedCannonPrefab(string prefabName, string displayName, string description, int barrelCount)
+  {
+    var asset = LoadValheimVehicleAssets._bundle.LoadAsset<GameObject>("cannon_fixed");
+    var sprite = LoadValheimVehicleAssets.VehicleSprites.GetSprite("cannon_fixed");
+    if (!asset)
+    {
+      LoggerProvider.LogError($"{displayName}: cannon_fixed asset not found, skipping.");
+      return;
+    }
+
+    var prefab = PrefabManager.Instance.CreateClonedPrefab(prefabName, asset);
+    if (barrelCount > 1)
+    {
+      SetBarrelCount(prefab, barrelCount);
+      sprite = RenderIconOrFallback(prefab, sprite);
+    }
+    PrefabRegistryHelpers.HoistSnapPointsToPrefab(prefab);
+    PrefabRegistryHelpers.AddNetViewWithPersistence(prefab);
+    PrefabRegistryHelpers.PieceDataDictionary.Add(prefabName, new PrefabRegistryHelpers.PieceData
+    {
+      Name = displayName,
+      Description = description,
+      Icon = sprite
+    });
+    PrefabRegistryHelpers.AddPieceForPrefab(prefabName, prefab);
+    PrefabRegistryHelpers.SetWearNTear(prefab, 1);
+
+    // Plain CannonController (not the bridge, which is Interactable too): loading, firing, sound and flash.
+    var cannonController = prefab.AddComponent<CannonController>();
+    cannonController.cannonFiringMode = CannonFiringMode.Manual;
+    cannonController.canRotateFiringRangeY = false;
+    cannonController.isCrewed = true;
+    var crewed = prefab.AddComponent<CrewedCannonController>();
+    crewed.rippleInterval = barrelCount > 1 ? 0.15f : 0f;
 
     PrefabRegistryController.AddPiece(new CustomPiece(prefab, true, new PieceConfig
     {
@@ -685,7 +956,8 @@ public class CannonPrefabs : RegisterPrefab<CannonPrefabs>
     var wearNTear = PrefabRegistryHelpers.SetWearNTear(prefab, 1);
 
     // very high health but it can immediately blow up on any damage to consume all health.
-    wearNTear.m_health = 250f;
+    // sturdier than before (was 250) and only explodes once badly damaged (see PowderBarrel.ExplodeAtHealthPercent).
+    wearNTear.m_health = 400f;
 
     // main toggle switch.
     var powderBarrel = prefab.AddComponent<PowderBarrel>();
@@ -704,6 +976,12 @@ public class CannonPrefabs : RegisterPrefab<CannonPrefabs>
     UpdatePieceEnabledState(PrefabNames.CannonFixedTier1, CannonPrefabConfig.EnableCannons.Value);
     UpdatePieceEnabledState(PrefabNames.CannonTurretTier1, CannonPrefabConfig.EnableCannons.Value);
     UpdatePieceEnabledState(PrefabNames.CannonTurretSingle, CannonPrefabConfig.EnableCannons.Value);
+    UpdatePieceEnabledState(PrefabNames.CrewedBallista, CannonPrefabConfig.EnableCannons.Value);
+    UpdatePieceEnabledState(PrefabNames.CrewedCannon, CannonPrefabConfig.EnableCannons.Value);
+    UpdatePieceEnabledState(PrefabNames.CrewedCannonTwin, CannonPrefabConfig.EnableCannons.Value);
+    UpdatePieceEnabledState(PrefabNames.CrewedCannonQuad, CannonPrefabConfig.EnableCannons.Value);
+    UpdatePieceEnabledState(PrefabNames.RepeaterBallista, CannonPrefabConfig.EnableCannons.Value);
+    UpdateRecipeEnabledState(PrefabNames.RepeaterBolt, CannonPrefabConfig.EnableCannons.Value);
     UpdatePieceEnabledState(PrefabNames.PowderBarrel, CannonPrefabConfig.EnableCannons.Value);
 
     UpdateRecipeEnabledState(PrefabNames.CannonballSolid, CannonPrefabConfig.EnableCannons.Value);
@@ -754,6 +1032,9 @@ public class CannonPrefabs : RegisterPrefab<CannonPrefabs>
     // Upstream only registers the turret in DEBUG builds ("not ready for prod").
     // This fork enables it as an experimental piece, together with the auto-fire fixes in TargetController.
     RegisterCannonTurretPrefab();
+    RegisterCrewedBallistaPrefab();
+    RegisterCrewedCannonPrefab();
+    RegisterRepeaterBallistaPrefab();
 
     RegisterPowderBarrelPrefab();
     RegisterCannonAreaControllerTelescopePrefab();

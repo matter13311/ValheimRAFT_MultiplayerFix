@@ -103,6 +103,57 @@ public class Teleport_Patch
     return list;
   }
 
+  // Fork: vanilla only ends a teleport when ZNetScene.IsAreaReady(target), i.e. every ZDO in the 3x3 zones around
+  // the exit has an instance. One that never loads keeps the loading screen up forever (seen 2026-12-04 at a base
+  // with docked ships). After this long with the zone loaded, finish anyway and log what was missing.
+  private const float TeleportForceFinishSeconds = 20f;
+
+  [HarmonyPatch(typeof(Player), "UpdateTeleport")]
+  [HarmonyPostfix]
+  public static void Player_UpdateTeleport_ForceFinish(Player __instance)
+  {
+    if (!__instance.m_teleporting || __instance != Player.m_localPlayer) return;
+    if (__instance.m_teleportTimer < TeleportForceFinishSeconds) return;
+    if (ZNetScene.instance == null || ZoneSystem.instance == null || ZDOMan.instance == null) return;
+
+    var target = GetTeleportTargetPos(__instance);
+    var zone = ZoneSystem.GetZone(target);
+    if (!ZoneSystem.instance.IsZoneLoaded(zone)) return;
+
+    LogObjectsBlockingTeleport(target);
+
+    if (ZoneSystem.instance.FindFloor(target, out var floor))
+    {
+      var position = target;
+      if (position.y < floor) position.y = floor;
+      __instance.transform.position = position;
+      if (__instance.m_body) __instance.m_body.position = position;
+    }
+    if (__instance.m_body) __instance.m_body.linearVelocity = Vector3.zero;
+    __instance.m_teleporting = false;
+    __instance.ResetCloth();
+    m_teleportTarget.Remove(__instance);
+    Jotunn.Logger.LogWarning($"Teleport did not finish after {TeleportForceFinishSeconds:0}s (objects near the exit never loaded); finished it anyway at {target}.");
+  }
+
+  /// <summary>Objects near the exit (about the 3x3 zones IsAreaReady checks) that have no instance.</summary>
+  private static void LogObjectsBlockingTeleport(Vector3 target)
+  {
+    const float range = 96f;
+    var shown = 0;
+    foreach (var zdo in ZDOMan.instance.m_objectsByID.Values)
+    {
+      if (zdo == null) continue;
+      var p = zdo.GetPosition();
+      if (Mathf.Abs(p.x - target.x) > range || Mathf.Abs(p.z - target.z) > range) continue;
+      if (!ZNetScene.instance.IsPrefabZDOValid(zdo) || ZNetScene.instance.FindInstance(zdo)) continue;
+      var prefab = ZNetScene.instance.GetPrefab(zdo.GetPrefab());
+      Jotunn.Logger.LogWarning($"Teleport blocked by unloaded object {(prefab ? prefab.name : zdo.GetPrefab().ToString())} {zdo.m_uid} at {zdo.GetPosition()} owner {zdo.GetOwner()}");
+      if (++shown >= 20) break;
+    }
+    if (shown == 0) Jotunn.Logger.LogWarning("Teleport stuck, but every object near the exit is loaded.");
+  }
+
   private static Vector3 GetTeleportTargetPos(Player __instance)
   {
     if (!m_teleportTarget.TryGetValue(__instance, out var zdoid))

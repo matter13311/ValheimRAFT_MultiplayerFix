@@ -12,6 +12,7 @@
   using ValheimVehicles.Components;
   using ValheimVehicles.Controllers;
   using ValheimVehicles.Helpers;
+  using ValheimVehicles.Integrations;
   using ValheimVehicles.Interfaces;
   using ValheimVehicles.Propulsion.Rudder;
   using ValheimVehicles.SharedScripts;
@@ -697,6 +698,15 @@
       return false;
     }
 
+    /// <summary>Crewed weapons: raise the gunner's camera above the ballista (normal mouse orbit and zoom stay).</summary>
+    [HarmonyPatch(typeof(GameCamera), nameof(GameCamera.GetCameraBaseOffset))]
+    [HarmonyPostfix]
+    public static void GameCamera_GetCameraBaseOffset(Player player, ref Vector3 __result)
+    {
+      var lift = CrewedWeaponController.GetLocalGunnerCameraLift(player);
+      if (lift > 0f) __result += Vector3.up * lift;
+    }
+
     [HarmonyPatch(typeof(Player), "AttachStop")]
     [HarmonyPrefix]
     public static bool AttachStop(Player __instance)
@@ -752,6 +762,9 @@
       bool run,
       bool autoRun)
     {
+      // Crewed Ballista/Cannon: Attack fires, Block zooms; skip vanilla so Attack doesn't swing or detach.
+      if (CrewedWeaponController.TryHandleGunnerControls(__instance, attack || attackHold, block || blockHold)) return false;
+
       var isAttached = __instance.IsAttached();
       var shouldHandle = isAttached && (bool)__instance.m_attachPoint &&
                          (bool)__instance.m_attachPoint.parent;

@@ -1,4 +1,4 @@
-#region
+﻿#region
 
   using System.Collections.Generic;
   using System.Linq;
@@ -24,6 +24,24 @@
   [HarmonyPatch]
   public class WearNTear_Patch
   {
+    /// <summary>
+    /// Vanilla area attacks (monster bombs, explosions) hit every collider in their radius, even
+    /// behind walls. Skip a hit on a vehicle piece or powder barrel when another piece is in the way.
+    /// </summary>
+    [HarmonyPatch(typeof(Aoe), "OnHit")]
+    [HarmonyPrefix]
+    private static bool Aoe_OnHit_BlockedByWalls(Aoe __instance, Collider __0, Vector3 __1, ref bool __result)
+    {
+      if (!PowderBarrel.ExplosionsBlockedByWalls || __0 == null) return true;
+      var isBarrel = __0.GetComponentInParent<PowderBarrel>() != null;
+      if (!isBarrel && __0.GetComponentInParent<VehiclePiecesController>() == null) return true;
+      if (__0.GetComponentInParent<WearNTear>() == null) return true;
+
+      if (!PowderBarrel.IsExplosionBlocked(__instance.transform.position, __0, __1)) return true;
+      __result = false;
+      return false;
+    }
+
     [HarmonyPatch(typeof(WearNTear), "Start")]
     [HarmonyPrefix]
     private static bool WearNTear_Start(WearNTear __instance)

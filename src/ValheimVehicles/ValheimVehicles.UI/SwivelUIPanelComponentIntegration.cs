@@ -39,13 +39,61 @@ public class SwivelUIPanelComponentIntegration : SwivelUIPanelComponent
   public void OnDisable()
   {
     // OnPanelToggleAction -= OnPanelToggle;
+    PanelUtil.SetInputBlocked(this, false);
+    _wasPanelShown = false;
+  }
+
+  protected override void OnDestroy()
+  {
+    PanelUtil.SetInputBlocked(this, false);
+    base.OnDestroy();
+  }
+
+  private bool _wasPanelShown;
+
+  /// <summary>
+  /// Fork: the panel opened partly off screen, never freed the cursor and could only be closed with its small X.
+  /// Now it is moved on screen when it opens, the cursor is freed while it is open, Escape closes it, and
+  /// unsaved edits are saved when it closes.
+  /// </summary>
+  private void Update()
+  {
+    var isShown = panelRoot != null && panelRoot.activeInHierarchy;
+    if (isShown && !_wasPanelShown)
+    {
+      PanelUtil.KeepPanelOnScreen((RectTransform)panelRoot.transform, GuiConfig.SwivelPanelLocation);
+    }
+    if (!isShown && _wasPanelShown && IsEditing)
+    {
+      OnPanelSave();
+      SetSavedState();
+    }
+    if (isShown != _wasPanelShown)
+    {
+      PanelUtil.SetInputBlocked(this, isShown);
+      _wasPanelShown = isShown;
+    }
+
+    if (isShown && Input.GetKeyDown(KeyCode.Escape))
+    {
+      Hide();
+    }
+
+    // Fork: guide lines (axes, move path/end, rotation arcs/end) only while this panel is open, using the
+    // panel's current (possibly unsaved) values so slider changes show right away.
+    if (isShown && _currentSwivel)
+    {
+      SwivelGuideLines.RequestGuides(_currentSwivel!, _currentPanelConfig);
+    }
   }
 
   public static void Init()
   {
+    // Fork: upstream added this to Game.instance.gameObject. SingletonBehaviour.Awake calls DontDestroyOnLoad on
+    // its GameObject (and destroys it on duplicates), which must never be the Game object.
     if (!Instance && Game.instance)
     {
-      Game.instance.gameObject.AddComponent<SwivelUIPanelComponentIntegration>();
+      new GameObject("ValheimVehicles_SwivelUIPanel").AddComponent<SwivelUIPanelComponentIntegration>();
     }
   }
 
@@ -59,6 +107,13 @@ public class SwivelUIPanelComponentIntegration : SwivelUIPanelComponent
 
   public override void BindTo(SwivelComponent target, bool isToggle = false)
   {
+    // fork: base.BindTo reloads the config from the swivel, so save pending edits of the open panel first.
+    if (IsEditing && panelRoot != null && panelRoot.activeSelf)
+    {
+      OnPanelSave();
+      SetSavedState();
+    }
+
     if (!target)
     {
       LoggerProvider.LogDebug("No swivel to open this panel");
