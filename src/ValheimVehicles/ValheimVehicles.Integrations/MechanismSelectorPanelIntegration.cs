@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 using ValheimVehicles.Components;
@@ -62,16 +63,15 @@ public class MechanismSelectorPanelIntegration : MechanismSelectorPanel
       Hide();
     }
 
-    // Fork: outline the swivel picked in the dropdown (a cyan box with an arrow above it and a line from the
-    // switch) while this panel is open.
-    if (isShown && _currentPanelConfig.TargetSwivelId != 0 &&
-        _currentPanelConfig.SelectedAction is MechanismAction.SwivelActivateMode or MechanismAction.SwivelEditMode)
+    // Fork: outline every ticked swivel (a cyan box with an arrow above it and a line from the switch) while this
+    // panel is open.
+    if (isShown && _currentPanelConfig.SelectedAction is MechanismAction.SwivelActivateMode or MechanismAction.SwivelEditMode)
     {
-      var swivel = SelectedSwivel ? SelectedSwivel : MechanismSwitchCustomConfig.ResolveSwivel(_currentPanelConfig.TargetSwivelId);
-      if (swivel)
+      var switchComponent = mechanismAction as MechanismSwitch;
+      var from = switchComponent ? switchComponent!.transform : null;
+      foreach (var swivel in GetCheckedSwivels())
       {
-        var switchComponent = mechanismAction as MechanismSwitch;
-        SwivelGuideLines.RequestHighlight(swivel!, switchComponent ? switchComponent!.transform : null);
+        SwivelGuideLines.RequestHighlight(swivel, from);
       }
     }
   }
@@ -104,6 +104,7 @@ public class MechanismSelectorPanelIntegration : MechanismSelectorPanel
     saveConfig.ApplyFrom(_currentPanelConfig);
     mechanismSwitch.SelectedAction = _currentPanelConfig.SelectedAction;
     mechanismSwitch.TargetSwivelId = _currentPanelConfig.TargetSwivelId;
+    mechanismSwitch.TargetSwivelIds = new List<int>(saveConfig.TargetSwivelIds);
     mechanismSwitch.TargetSwivel = _currentPanelConfig.TargetSwivel ?? MechanismSwitchCustomConfig.ResolveSwivel(_currentPanelConfig.TargetSwivelId);
 
     mechanismSwitch.prefabConfigSync.Request_CommitConfigChange(saveConfig);
@@ -121,11 +122,15 @@ public class MechanismSelectorPanelIntegration : MechanismSelectorPanel
       _currentPanelConfig.SelectedAction = updated.prefabConfigSync.Config.SelectedAction;
     }
 
-    if (_currentPanelConfig.TargetSwivelId != updated.prefabConfigSync.Config.TargetSwivelId)
+    // Fork: the swivel dropdown became checkboxes; rebuild them when the linked swivels changed elsewhere.
+    var updatedIds = updated.prefabConfigSync.Config.TargetSwivelIds ?? new List<int>();
+    if (_currentPanelConfig.TargetSwivelId != updated.prefabConfigSync.Config.TargetSwivelId ||
+        !updatedIds.SequenceEqual(_currentPanelConfig.TargetSwivelIds ?? new List<int>()))
     {
-      var index = swivelSelectorDropdown.options.FindIndex(x => x.text.Contains(PersistentIdToString(updated.TargetSwivelId)));
-      swivelSelectorDropdown.value = index;
       _currentPanelConfig.TargetSwivelId = updated.prefabConfigSync.Config.TargetSwivelId;
+      _currentPanelConfig.TargetSwivelIds = new List<int>(updatedIds);
+      AddOrUpdateSwivelDropdown();
+      HideShowSwivelFinder();
     }
 
     IsEditing = false;

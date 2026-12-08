@@ -75,6 +75,27 @@ public class MechanismSwitch : AnimatedLeverMechanism, IAnimatorHandler, Interac
     }
   }
 
+  /// <summary>
+  /// Fork: every swivel this switch controls (persistent ids, TargetSwivelId first).
+  /// </summary>
+  public List<int> TargetSwivelIds { get; set; } = new();
+
+  /// <summary>
+  /// Fork: the linked swivels that are loaded right now, TargetSwivel first.
+  /// </summary>
+  public List<SwivelComponent> GetLinkedSwivels()
+  {
+    var result = new List<SwivelComponent>();
+    if (TargetSwivel) result.Add(TargetSwivel!);
+    foreach (var id in TargetSwivelIds)
+    {
+      if (id == 0 || id == targetSwivelId) continue;
+      var swivel = MechanismSwitchCustomConfig.ResolveSwivel(id);
+      if (swivel && !result.Contains(swivel!)) result.Add(swivel!);
+    }
+    return result;
+  }
+
   public List<SwivelComponent> NearestSwivels
   {
     get => nearbySwivelComponents;
@@ -175,8 +196,17 @@ public class MechanismSwitch : AnimatedLeverMechanism, IAnimatorHandler, Interac
           shouldResolve = asyncZdo != null;
           if (!shouldResolve)
           {
-            LoggerProvider.LogDebug("Swivel with id {targetSwivelId} not found. Resetting mechanism settings");
-            prefabConfigSync.Request_ClearSwivelId();
+            LoggerProvider.LogDebug($"Swivel with id {targetSwivelId} not found. Resetting mechanism settings");
+            // Fork: keep the other linked swivels; the next one becomes the main one.
+            var remaining = TargetSwivelIds.Where(x => x != 0 && x != targetSwivelId).ToList();
+            if (remaining.Count > 0)
+            {
+              prefabConfigSync.Request_SetSwivelTargetIds(remaining);
+            }
+            else
+            {
+              prefabConfigSync.Request_ClearSwivelId();
+            }
           }
           else
           {
@@ -589,13 +619,36 @@ public class MechanismSwitch : AnimatedLeverMechanism, IAnimatorHandler, Interac
 
     if (TargetSwivel != null)
     {
-      if (!PowerSystemConfig.Swivels_DoNotRequirePower.Value && TargetSwivel.swivelPowerConsumer.IsPowerDenied)
+      // Fork: a switch can control several swivels. They all go the same way as the first (main) one: a swivel
+      // whose next move would go the other way (it is already there or on its way) is left alone.
+      var linked = GetLinkedSwivels();
+      var requiresPower = !PowerSystemConfig.Swivels_DoNotRequirePower.Value;
+      if (requiresPower && TargetSwivel.swivelPowerConsumer && TargetSwivel.swivelPowerConsumer.IsPowerDenied)
       {
-        Player.m_localPlayer.Message(MessageHud.MessageType.Center, "Not enough power to activate this swivel.");
+        Player.m_localPlayer.Message(MessageHud.MessageType.Center, linked.Count > 1
+          ? "Not enough power to activate these swivels."
+          : "Not enough power to activate this swivel.");
         return;
       }
 
-      TargetSwivel.Request_NextMotionState();
+      var mainNextState = SwivelCustomConfig.GetNextMotionState(TargetSwivel.MotionState);
+      var unpowered = 0;
+      foreach (var swivel in linked)
+      {
+        if (!swivel) continue;
+        if (swivel != TargetSwivel && SwivelCustomConfig.GetNextMotionState(swivel.MotionState) != mainNextState) continue;
+        if (requiresPower && swivel.swivelPowerConsumer && swivel.swivelPowerConsumer.IsPowerDenied)
+        {
+          unpowered++;
+          continue;
+        }
+        swivel.Request_NextMotionState();
+      }
+
+      if (unpowered > 0)
+      {
+        Player.m_localPlayer.Message(MessageHud.MessageType.Center, $"{unpowered} linked swivel(s) have no power and did not move.");
+      }
     }
     else
     {
@@ -729,10 +782,20 @@ public class MechanismSwitch : AnimatedLeverMechanism, IAnimatorHandler, Interac
     }
 
     // Fork: say which swivel the switch is linked to, so it's clear the link worked.
+    var linkedSwivels = TargetSwivel ? GetLinkedSwivels() : new List<SwivelComponent>();
     if ((SelectedAction == MechanismAction.SwivelActivateMode || SelectedAction == MechanismAction.SwivelEditMode) && TargetSwivel)
     {
       var distance = Vector3.Distance(transform.position, TargetSwivel.transform.position);
-      message += $"\nLinked to swivel ({distance:0.#} m away, mode: {TargetSwivel.Mode})";
+      if (TargetSwivelIds.Count > 1)
+      {
+        var notLoaded = TargetSwivelIds.Count - linkedSwivels.Count;
+        message += $"\nLinked to {TargetSwivelIds.Count} swivels (main one {distance:0.#} m away, mode: {TargetSwivel.Mode})";
+        if (notLoaded > 0) message += $"\n{notLoaded} of them not loaded or missing";
+      }
+      else
+      {
+        message += $"\nLinked to swivel ({distance:0.#} m away, mode: {TargetSwivel.Mode})";
+      }
     }
     else if (SelectedAction == MechanismAction.None)
     {
@@ -741,7 +804,8 @@ public class MechanismSwitch : AnimatedLeverMechanism, IAnimatorHandler, Interac
 
     if (TargetSwivel && TargetSwivel.swivelPowerConsumer)
     {
-      var isPowerDenied = TargetSwivel.swivelPowerConsumer.IsPowerDenied;
+      // Fork: with several swivels, "has power" only when all of them have it.
+      var isPowerDenied = linkedSwivels.Any(x => x && x.swivelPowerConsumer && x.swivelPowerConsumer.IsPowerDenied);
       message += $"\n[{PowerNetworkController.GetMechanismRequiredPowerStatus(!isPowerDenied)}]";
     }
 

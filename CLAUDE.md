@@ -283,6 +283,14 @@ update it after changing the config.
   - Not found: the "rogue eitr projectiles" the user saw near generators. The generator prefab only has one slow
     particle system (collision off) and no damage code was found in the power system.
 
+- **Multi-swivel switches (1.2.3, packaged 2026-12-08, tested in game by the user)**: `MechanismSwitchCustomConfig`
+  gained `TargetSwivelIds` (ZDO key `Mechanism_swivelTargetIds`, comma separated; appended to the RPC package,
+  read only if present, so 1.2.2 peers ignore it). `TargetSwivelId` stays the first/main id (`Normalize`).
+  `MechanismSwitch.TriggerSwivelAction` moves every loaded linked swivel whose next state equals the main swivel's
+  next state; unpowered ones are skipped with a message. `MechanismSelectorPanel` lists nearby + linked swivels as
+  toggle rows (`AddOrUpdateSwivelDropdown` now builds checkboxes); the integration highlights every checked one.
+  Also fixed `MechanismSwitchConfigSync.HandleSetSelectedAction` committing the unchanged Config.
+
 ## Building
 
 - Built with .NET SDK 9.0.202: `global.json` rollForward was changed to latestMajor.

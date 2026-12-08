@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.2.3
+
+Multi-swivel toggle switches. **Everyone on the server should update to 1.2.3.**
+
+- One toggle switch can now control several swivels. In the switch's Shift+E panel, tick every swivel it should
+  move (the old single "selected swivel" dropdown is now a checkbox list of nearby swivels). One press moves them
+  all the same way as the first ticked (main) swivel; a swivel already there or on its way is left alone, and
+  swivels without power are skipped with a message. The hover text shows how many swivels are linked, and every
+  ticked swivel is outlined while the panel is open. Switches from older versions keep their one swivel.
+- Fix a switch's action change not being saved (the switch kept its old action).
+
 ## 1.2.2
 
 Land vehicles, levers, swivels and power. **Everyone on the server should update to 1.2.2.**

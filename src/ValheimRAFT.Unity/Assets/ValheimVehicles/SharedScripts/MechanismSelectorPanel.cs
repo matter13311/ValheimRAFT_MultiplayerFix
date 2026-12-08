@@ -1,4 +1,4 @@
-﻿// ReSharper disable ArrangeNamespaceBody
+// ReSharper disable ArrangeNamespaceBody
 // ReSharper disable NamespaceStyle
 
 
@@ -9,6 +9,7 @@ using System.Collections.Generic;
 using System.Linq;
 using TMPro;
 using UnityEngine;
+using UnityEngine.UI;
 using ValheimVehicles.SharedScripts.Interfaces;
 #endif
 namespace ValheimVehicles.SharedScripts.UI
@@ -33,6 +34,9 @@ namespace ValheimVehicles.SharedScripts.UI
     public Action<MechanismAction>? OnSelectedActionChanged;
     public Action<SwivelComponent?>? OnSwivelSelectedChanged;
     internal TMP_Dropdown swivelSelectorDropdown;
+    // Fork: one checkbox row per nearby swivel (multi-select) instead of the single swivel dropdown.
+    internal readonly List<GameObject> swivelRows = new();
+    internal readonly Dictionary<int, Toggle> swivelToggles = new();
 
     [SerializeField] public SwivelUISharedStyles viewStyles = new();
 
@@ -92,12 +96,57 @@ namespace ValheimVehicles.SharedScripts.UI
 
     public void HideShowSwivelFinder()
     {
-      if (!panelRoot || !swivelSelectorDropdown)
+      if (!panelRoot)
       {
         return;
       }
       var show = _currentPanelConfig.SelectedAction == MechanismAction.SwivelActivateMode || _currentPanelConfig.SelectedAction == MechanismAction.SwivelEditMode;
-      swivelSelectorDropdown.gameObject.SetActive(show);
+      if (swivelSelectorDropdown) swivelSelectorDropdown.gameObject.SetActive(show);
+      foreach (var row in swivelRows)
+      {
+        if (row) row.SetActive(show);
+      }
+    }
+
+    /// <summary>
+    /// Fork: a swivel checkbox changed. The first checked swivel (in list order) is the main one.
+    /// </summary>
+    public void OnSwivelToggled(SwivelComponent swivel, bool isOn)
+    {
+      if (!swivel) return;
+      var id = swivel.SwivelPersistentId;
+      if (id == 0) return;
+      var ids = _currentPanelConfig.TargetSwivelIds ?? new List<int>();
+      if (isOn)
+      {
+        if (!ids.Contains(id)) ids.Add(id);
+      }
+      else
+      {
+        ids.Remove(id);
+      }
+      _currentPanelConfig.TargetSwivelIds = ids;
+      _currentPanelConfig.TargetSwivelId = ids.Count > 0 ? ids[0] : 0;
+      _currentPanelConfig.TargetSwivel = ids.Count > 0 ? MechanismSwitchCustomConfig.ResolveSwivel(ids[0]) : null;
+      SelectedSwivel = _currentPanelConfig.TargetSwivel;
+
+      UnsetSavedState();
+      OnSwivelSelectedChanged?.Invoke(SelectedSwivel);
+    }
+
+    /// <summary>
+    /// Fork: the swivels currently checked in the panel (loaded ones only).
+    /// </summary>
+    public List<SwivelComponent> GetCheckedSwivels()
+    {
+      var result = new List<SwivelComponent>();
+      if (_currentPanelConfig.TargetSwivelIds == null) return result;
+      foreach (var id in _currentPanelConfig.TargetSwivelIds)
+      {
+        var swivel = nearestSwivels.FirstOrDefault(x => x && x.SwivelPersistentId == id) ?? MechanismSwitchCustomConfig.ResolveSwivel(id);
+        if (swivel) result.Add(swivel!);
+      }
+      return result;
     }
 
     public void OnMechanismSwivelSelected(int index)
@@ -137,60 +186,72 @@ namespace ValheimVehicles.SharedScripts.UI
 
     public void AddOrUpdateSwivelDropdown()
     {
-      if (mechanismAction == null)
+      // Fork: replaced by checkboxes (several swivels per switch). The old dropdown is not created any more.
+      foreach (var row in swivelRows)
       {
-        swivelSelectorDropdown = SwivelUIHelpers.AddDropdownRow(panelContent.transform, viewStyles, ModTranslations.Mechanism_Switch_Swivel_SelectedSwivel,
-          new[] { unsetSwivelId },
-          unsetSwivelId,
-          OnMechanismSwivelSelected);
-        return;
+        if (row) Destroy(row);
       }
+      swivelRows.Clear();
+      swivelToggles.Clear();
+      if (mechanismAction == null || !panelContent) return;
 
       var selfPos = mechanismAction.transform.position;
+      nearestSwivels = mechanismAction.GetNearestSwivels().Where(x => x != null).ToList();
 
-      nearestSwivels = mechanismAction.GetNearestSwivels();
-      var options = nearestSwivels.Where(x => x != null)
-        .Select(x =>
-        {
-          var dist = Vector3.Distance(selfPos, x.transform.position);
-          return $"({dist:F1}m) {PersistentIdToString(x.SwivelPersistentId)}";
-        }).ToList();
-
-      options.Insert(0, unsetSwivelId);
-
-      if (!swivelSelectorDropdown)
+      // Linked swivels that are loaded but out of the search range are still listed, so they can be unticked.
+      var linkedIds = _currentPanelConfig.TargetSwivelIds ?? new List<int>();
+      foreach (var id in linkedIds)
       {
-        var optionIndex = options.Count > 1 ? 1 : 0;
-        var selectedOption = options[optionIndex];
-        swivelSelectorDropdown = SwivelUIHelpers.AddDropdownRow(panelContent.transform, viewStyles, ModTranslations.Mechanism_Switch_Swivel_SelectedSwivel,
-          options.ToArray(), selectedOption,
-          OnMechanismSwivelSelected);
+        if (nearestSwivels.Any(x => x && x.SwivelPersistentId == id)) continue;
+        var linked = MechanismSwitchCustomConfig.ResolveSwivel(id);
+        if (linked) nearestSwivels.Add(linked!);
       }
-      else
+      nearestSwivels = nearestSwivels.OrderBy(x => Vector3.Distance(selfPos, x.transform.position)).ToList();
+
+      var insertIndex = GetRowSiblingIndex(actionDropdown ? actionDropdown.transform : null) + 1;
+
+      var header = SwivelUIHelpers.AddSectionLabel(panelContent.transform, viewStyles,
+        nearestSwivels.Count > 0 ? "Swivels this switch moves (tick one or more):" : "No swivels nearby");
+      AddSwivelRow(header, ref insertIndex);
+
+      foreach (var swivel in nearestSwivels)
       {
-        swivelSelectorDropdown.ClearOptions();
-        swivelSelectorDropdown.AddOptions(options);
+        var id = swivel.SwivelPersistentId;
+        var dist = Vector3.Distance(selfPos, swivel.transform.position);
+        var isLinked = linkedIds.Contains(id);
+        var label = $"({dist:F1}m) Swivel {PersistentIdToString(id)}, {swivel.Mode}";
+        var captured = swivel;
+        var row = SwivelUIHelpers.AddToggleRow(panelContent.transform, viewStyles, label, isLinked, on => OnSwivelToggled(captured, on), out var toggle);
+        swivelToggles[id] = toggle;
+        AddSwivelRow(row, ref insertIndex);
       }
 
-      // fork: option 0 is "N/A", so swivel i is option i + 1. Upstream selected option i (off by one) and then
-      // called OnMechanismSwivelSelected, so just opening the panel cleared or changed the lever's swivel and
-      // marked the panel as edited. Now it only shows the current target.
-      var selectedOptionIndex = 0;
-      SelectedSwivel = null;
-      if (mechanismAction.TargetSwivel != null)
+      SelectedSwivel = mechanismAction.TargetSwivel;
+    }
+
+    private void AddSwivelRow(GameObject row, ref int insertIndex)
+    {
+      if (!row) return;
+      swivelRows.Add(row);
+      if (insertIndex > 0)
       {
-        for (var index = 0; index < nearestSwivels.Count; index++)
-        {
-          if (mechanismAction.TargetSwivel == nearestSwivels[index])
-          {
-            selectedOptionIndex = index + 1;
-            SelectedSwivel = nearestSwivels[index];
-            break;
-          }
-        }
+        row.transform.SetSiblingIndex(insertIndex);
+        insertIndex++;
       }
-      swivelSelectorDropdown.SetValueWithoutNotify(selectedOptionIndex);
-      swivelSelectorDropdown.RefreshShownValue();
+    }
+
+    /// <summary>
+    /// Index of the panelContent child that contains t (so new rows can be placed right after it).
+    /// </summary>
+    private int GetRowSiblingIndex(Transform? t)
+    {
+      if (!panelContent || t == null) return -1;
+      var content = panelContent.transform;
+      while (t != null && t.parent != content)
+      {
+        t = t.parent;
+      }
+      return t != null ? t.GetSiblingIndex() : -1;
     }
 
     /// <summary>
@@ -237,6 +298,8 @@ namespace ValheimVehicles.SharedScripts.UI
       if (panelContent) Destroy(panelContent);
       if (actionDropdown) Destroy(actionDropdown);
       if (swivelSelectorDropdown) Destroy(swivelSelectorDropdown);
+      swivelRows.Clear();
+      swivelToggles.Clear();
 
       panelRoot = null;
       panelContent = null;

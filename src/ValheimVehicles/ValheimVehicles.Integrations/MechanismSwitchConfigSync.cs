@@ -2,6 +2,7 @@
 // ReSharper disable NamespaceStyle
 
 using System;
+using System.Collections.Generic;
 using ValheimVehicles.Components;
 using ValheimVehicles.BepInExConfig;
 using ValheimVehicles.Helpers;
@@ -19,7 +20,8 @@ public class MechanismSwitchConfigSync : PrefabConfigSync<MechanismSwitchCustomC
     var config = new MechanismSwitchCustomConfig();
     config.ApplyFrom(Config);
     config.SelectedAction = action;
-    CommitConfigChange(Config);
+    // Fork: committed the unchanged Config instead of the copy with the new action.
+    CommitConfigChange(config);
   }
 
   public void HandleSetSelectedSwivelId(int persistentSwivelId)
@@ -27,8 +29,46 @@ public class MechanismSwitchConfigSync : PrefabConfigSync<MechanismSwitchCustomC
     var config = new MechanismSwitchCustomConfig();
     config.ApplyFrom(Config);
     config.TargetSwivelId = persistentSwivelId;
+    // Fork: setting one swivel replaces the whole list (0 clears it).
+    config.TargetSwivelIds = persistentSwivelId != 0 ? new List<int> { persistentSwivelId } : new List<int>();
 
     CommitConfigChange(config);
+  }
+
+  /// <summary>
+  /// Fork: link several swivels at once. The first id becomes TargetSwivelId.
+  /// </summary>
+  public void HandleSetSwivelTargetIds(List<int> ids)
+  {
+    var config = new MechanismSwitchCustomConfig();
+    config.ApplyFrom(Config);
+    config.TargetSwivelIds = new List<int>(ids);
+    config.TargetSwivelId = ids.Count > 0 ? ids[0] : 0;
+    config.Normalize();
+    CommitConfigChange(config);
+  }
+
+  public void Request_SetSwivelTargetIds(List<int> ids)
+  {
+    if (!this.IsNetViewValid(out var netView)) return;
+
+    if (netView.IsOwner())
+    {
+      HandleSetSwivelTargetIds(ids);
+    }
+    else
+    {
+      var pkg = new ZPackage();
+      pkg.Write(MechanismSwitchCustomConfig.SerializeIds(ids));
+      netView.InvokeRPC(netView.GetZDO().GetOwner(), nameof(RPC_SetSwivelTargetIds), pkg);
+    }
+  }
+
+  private void RPC_SetSwivelTargetIds(long sender, ZPackage pkg)
+  {
+    if (!this.IsNetViewValid(out var netView) || !netView.IsOwner()) return;
+    pkg.SetPos(0);
+    HandleSetSwivelTargetIds(MechanismSwitchCustomConfig.ParseIds(pkg.ReadString()));
   }
 
   public void Request_SetSelectedAction(MechanismAction action)
@@ -94,5 +134,6 @@ public class MechanismSwitchConfigSync : PrefabConfigSync<MechanismSwitchCustomC
 
     rpcHandler?.Register<ZPackage>(nameof(RPC_SetSelectedAction), RPC_SetSelectedAction);
     rpcHandler?.Register<ZPackage>(nameof(RPC_SetSwivelTargetId), RPC_SetSwivelTargetId);
+    rpcHandler?.Register<ZPackage>(nameof(RPC_SetSwivelTargetIds), RPC_SetSwivelTargetIds);
   }
 }

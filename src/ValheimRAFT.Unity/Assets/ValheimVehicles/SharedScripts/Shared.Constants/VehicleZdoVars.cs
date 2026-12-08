@@ -36,6 +36,8 @@ namespace ValheimVehicles.Shared.Constants
     // For Components that are within a Swivel
     public const string SwivelParentId = "SwivelParentId";
     public const string Mechanism_Swivel_TargetId = "Mechanism_swivelTargetId";
+    // Fork: all swivels a switch controls, comma separated persistent ids (TargetId is the first one).
+    public const string Mechanism_Swivel_TargetIds = "Mechanism_swivelTargetIds";
 
     // for swivels
     public const string SwivelSyncPosition = "SwivelSync_Position";
