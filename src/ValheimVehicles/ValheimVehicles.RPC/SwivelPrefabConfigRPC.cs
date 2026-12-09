@@ -220,7 +220,8 @@ public static class SwivelPrefabConfigRPC
     }
     // Only finish if state not canceled
     var completedMotionState = SwivelCustomConfig.GetCompleteMotionState(currentMotion);
-    // Fork: the server no longer takes ownership of the swivel here (see Internal_SetAndNotifyMotionState).
+    // take ownership if not owner (fork: restored in 1.2.4, see Internal_SetAndNotifyMotionState)
+    zdo.TryClaimOwnership();
     zdo.Set(SwivelCustomConfig.Key_MotionState, (int)completedMotionState);
     yield return null;
 
@@ -258,10 +259,10 @@ public static class SwivelPrefabConfigRPC
   {
     if (zdo == null) return;
 
-    // Fork: upstream took ownership here, so every switch press made the server own the swivel. A swivel on a
-    // ship should stay with the ship's owner (the driver): only the owner's position updates are sent to other
-    // peers, so a server-owned swivel stayed behind at an old position for everyone else while the ship moved.
-    // The server writes the motion state without owning the ZDO; the change is still sent to all peers.
+    // Fork: 1.2.2 removed this ownership claim and swivels broke with a friend hosting (lever did nothing or the
+    // swivel jumped to its end pose). A write from a peer that doesn't own the ZDO can be overwritten by the
+    // owner's next update, so the server must own the swivel before writing its motion state. Restored in 1.2.4.
+    zdo.TryClaimOwnership();
 
     // set the ZDO
     zdo.Set(SwivelCustomConfig.Key_MotionState, (int)state);

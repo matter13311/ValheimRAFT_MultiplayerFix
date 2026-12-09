@@ -142,6 +142,13 @@ public class PrefabConfigSync<T, TComponentInterface> : MonoBehaviour, IPrefabCu
     {
       var config = Config.Deserialize(pkg);
       CustomConfig = config;
+      // Fork: the new values were only stored here, never applied to the component, so on peers other than the
+      // owner a change (e.g. the switch panel's swivels) did nothing until the next full Load.
+      if (controller != null)
+      {
+        SuppressConfigSync(() => CustomConfig.ApplyTo(controller));
+        OnLoad();
+      }
     }
     catch (Exception e)
     {

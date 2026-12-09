@@ -107,8 +107,9 @@ public class MechanismSelectorPanelIntegration : MechanismSelectorPanel
     mechanismSwitch.TargetSwivelIds = new List<int>(saveConfig.TargetSwivelIds);
     mechanismSwitch.TargetSwivel = _currentPanelConfig.TargetSwivel ?? MechanismSwitchCustomConfig.ResolveSwivel(_currentPanelConfig.TargetSwivelId);
 
+    // Fork: no Load() here. When another peer owns the switch the commit goes there by RPC, and loading right away
+    // read the old ZDO values back (an unticked swivel came back). The owner loads, then sends RPC_Load to all.
     mechanismSwitch.prefabConfigSync.Request_CommitConfigChange(saveConfig);
-    mechanismSwitch.prefabConfigSync.Load();
   }
 
   public void SyncUIFromPartialConfig(MechanismSwitch updated)

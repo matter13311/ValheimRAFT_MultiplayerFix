@@ -257,8 +257,12 @@ namespace ValheimVehicles.RPC
 
       if (zdo.IsOwner() || ZNet.instance.IsServer())
       {
-        // Fork: the server used to take ownership of the consumer (a swivel) here. Write without owning it so
-        // the swivel stays with its ship's owner.
+        // Fork: 1.2.2 removed this ownership claim; restored in 1.2.4. A write from a peer that doesn't own the
+        // ZDO can be overwritten by the owner's next update, so swivels broke when a friend hosted.
+        if (!zdo.IsOwner())
+        {
+          zdo.SetOwner(ZDOMan.GetSessionID());
+        }
         data.Save();
       }
       else

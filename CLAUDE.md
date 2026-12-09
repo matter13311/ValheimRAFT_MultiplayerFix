@@ -346,3 +346,12 @@ user could switch back. Porting new upstream versions means re-applying the fork
   `Teleport_Patch.Player_UpdateTeleport_ForceFinish`: after 20 s with the zone loaded it finishes the teleport and
   logs "Teleport blocked by unloaded object <prefab> ..." for each missing object. Root cause still unknown: read
   those lines next time it happens.
+
+- **Swivels broke with a friend hosting (1.2.4, packaged 2026-12-08, NOT tested in game)**: worked while the friend hosted
+  on 1.2.1, broke when they updated to 1.2.3 (lever did nothing, swivel jumped to its end pose, unticked swivel came
+  back in the lever panel). Cause: 1.2.2 removed the server's ownership claims before writing swivel motion state
+  (`SwivelPrefabConfigRPC`) and consumer power data (`PowerSystemRPC.RPC_UpdatePowerConsumer`). A non-owner's ZDO
+  write can be overwritten by the owner's next update. Claims restored (upstream behaviour). Also:
+  `PrefabConfigSync.RPC_Load` now applies the received config to the component (was stored only), and
+  `MechanismSelectorPanelIntegration.OnPanelSave` no longer calls `Load()` right after a commit that may go to
+  another peer (it read the old ZDO values back). The host needs this build for the ownership part.

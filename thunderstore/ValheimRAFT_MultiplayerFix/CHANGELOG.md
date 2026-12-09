@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.2.4
+
+Swivel fixes for servers. **Everyone on the server should update to 1.2.4, especially the host.**
+
+- Fix swivels not moving, or jumping straight to their end position, when the host isn't the player using them.
+  1.2.2 stopped the host from taking ownership of a swivel before saving its movement, so the owner's game could
+  overwrite the move. The host takes ownership again, like 1.2.1 and the original mod. Same for swivel power use.
+- Fix toggle switch panel changes not sticking for players who don't own the switch (an unticked swivel came
+  back after Save). Settings sent back by the switch's owner are now applied, and the panel no longer reloads the
+  old values right after saving.
+
 ## 1.2.3
 
 Multi-swivel toggle switches. **Everyone on the server should update to 1.2.3.**
